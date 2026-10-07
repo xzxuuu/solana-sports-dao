@@ -1,0 +1,113 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Sport {
+  nfl
+  mlb
+  nba
+  soccer
+}
+
+enum RoundStatus {
+  open
+  executed
+  settled_win
+  settled_loss
+  cancelled
+}
+
+model Market {
+  id           String   @id @default(cuid())
+  conditionId  String   @unique
+  sport        Sport
+  league       String
+  question     String
+  eventSlug    String
+  matchup      String
+  outcomeYes   String
+  outcomeNo    String
+  yesTokenId   String
+  noTokenId    String
+  yesPrice     Float
+  noPrice      Float
+  negRisk      Boolean  @default(false)
+  endDate      DateTime?
+  active       Boolean  @default(true)
+  updatedAt    DateTime @updatedAt
+}
+
+model Round {
+  id                Int         @id
+  status            RoundStatus
+  startTs           DateTime
+  endTs             DateTime
+  snapshotRoot      String      @default("")
+  treasuryLamports  String
+  dailyFeeLamports  String
+  stakeLamports     String      @default("0")
+  payoutUsdc        String      @default("0")
+  winningIndex      Int?
+  proposals         Proposal[]
+  holders           HolderSnapshot[]
+  execution         Execution?
+  settlement        Settlement?
+}
+
+model Proposal {
+  id            String @id @default(cuid())
+  roundId       Int
+  round         Round  @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  index         Int
+  sport         Sport
+  conditionId   String
+  question      String
+  eventSlug     String
+  matchup       String
+  outcomeLabel  String
+  outcomeIndex  Int
+  yesPrice      Float
+  noPrice       Float
+  yesTokenId    String
+  noTokenId     String
+  negRisk       Boolean @default(false)
+  votes         String  @default("0")
+  polymarketUrl String
+
+  @@unique([roundId, index])
+}
+
+model HolderSnapshot {
+  id       String @id @default(cuid())
+  roundId  Int
+  round    Round  @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  wallet   String
+  amount   String
+
+  @@unique([roundId, wallet])
+}
+
+model Execution {
+  id           String @id @default(cuid())
+  roundId      Int    @unique
+  round        Round  @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  mode         String
+  signature    String?
+  bridgeStatus String?
+  orderId      String?
+  detail       String?
+}
+
+model Settlement {
+  id         String  @id @default(cuid())
+  roundId    Int     @unique
+  round      Round   @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  won        Boolean
+  payoutUsdc String
+  txSig      String?
+}

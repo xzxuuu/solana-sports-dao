@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 500px at 10% -10%, rgba(214, 255, 63, 0.08), transparent 55%),
+    linear-gradient(180deg, #171c13 0%, #10140e 40%, #0c100b 100%);
+  color: #e7f0df;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wallet-adapter-button {
+  height: 40px !important;
+  border-radius: 999px !important;
+  background: #d6ff3f !important;
+  color: #14200a !important;
+  font-family: var(--font-display), sans-serif !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+}

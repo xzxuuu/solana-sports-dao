@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dao
+      POSTGRES_PASSWORD: dao
+      POSTGRES_DB: dao_bet
+    ports:
+      - "5432:5432"
+    volumes:
+      - dao_bet_pg:/var/lib/postgresql/data
+
+volumes:
+  dao_bet_pg:

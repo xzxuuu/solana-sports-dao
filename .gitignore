@@ -1,0 +1,14 @@
+node_modules
+anchor/test-wallet.json
+.pgdata
+.pnpm-store
+dist
+.next
+target
+.env
+.env.local
+*.log
+*.tsbuildinfo
+.turbo
+coverage
+.DS_Store
