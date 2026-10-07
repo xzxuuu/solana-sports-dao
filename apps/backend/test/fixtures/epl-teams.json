@@ -1,0 +1,202 @@
+[
+ {
+  "name": "Crystal Palace FC",
+  "alias": "Palace",
+  "abbreviation": "cry",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Crystal Palace FC-b70edcbffa.png",
+  "color": "#134F89",
+  "record": "1-1-3"
+ },
+ {
+  "name": "Leicester City FC",
+  "alias": "Leicester",
+  "abbreviation": "lei",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Leicester-21db3601c2.png",
+  "color": "#134F89",
+  "record": "0-0-0"
+ },
+ {
+  "name": "Southampton FC",
+  "alias": "Southampton",
+  "abbreviation": "sou",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Southampton-8e025daae8.png",
+  "color": "#c02121",
+  "record": "0-0-0"
+ },
+ {
+  "name": "Leeds United FC",
+  "alias": "Leeds",
+  "abbreviation": "lee",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Leeds United FC-bb08f6ee48.png",
+  "color": "#c4ab1c",
+  "record": "2-3-0"
+ },
+ {
+  "name": "Ipswich Town FC",
+  "alias": "Ipswich",
+  "abbreviation": "ips",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Ipswich-09023bbcbc.png",
+  "color": "#145b8a",
+  "record": "2-0-3"
+ },
+ {
+  "name": "Newcastle United FC",
+  "alias": "Newcastle",
+  "abbreviation": "new",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Newcastle United FC-7154e36195.png",
+  "color": "#5a494d",
+  "record": "2-2-1"
+ },
+ {
+  "name": "Coventry City FC",
+  "alias": null,
+  "abbreviation": "cov",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/team_logos/epl/coventry-city-fc-2051.png",
+  "color": "#494239",
+  "record": "1-0-4"
+ },
+ {
+  "name": "Sunderland AFC",
+  "alias": "Sunderland",
+  "abbreviation": "sun",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/sunderland.png",
+  "color": "#c41c35",
+  "record": "1-1-3"
+ },
+ {
+  "name": "Brighton & Hove Albion FC",
+  "alias": "Brighton",
+  "abbreviation": "bri",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Brighton & Hove Albion FC-8dec1461ee.png",
+  "color": "#155a93",
+  "record": "3-1-1"
+ },
+ {
+  "name": "Nottingham Forest FC",
+  "alias": "Forest",
+  "abbreviation": "not",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Nottingham Forest FC-a6e80f0f4c.png",
+  "color": "#aa1830",
+  "record": "1-2-2"
+ },
+ {
+  "name": "Tottenham Hotspur FC",
+  "alias": "Spurs",
+  "abbreviation": "tot",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Tottenham Hotspur FC-49f2bf2afc.png",
+  "color": "#2742b0",
+  "record": "0-2-3"
+ },
+ {
+  "name": "Fulham FC",
+  "alias": "Fulham",
+  "abbreviation": "ful",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Fulham FC-b782eb38b8.png",
+  "color": "#2929e0",
+  "record": "0-2-3"
+ },
+ {
+  "name": "Hull City AFC",
+  "alias": null,
+  "abbreviation": "hul",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/team_logos/epl/hull-city-afc-972.png",
+  "color": "#ea8504",
+  "record": "2-2-1"
+ },
+ {
+  "name": "Arsenal FC",
+  "alias": "Arsenal",
+  "abbreviation": "ars",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Arsenal FC-c2e42b7ef6.png",
+  "color": "#c02140",
+  "record": "4-0-1"
+ },
+ {
+  "name": "Manchester City FC",
+  "alias": "Man City",
+  "abbreviation": "mac",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Manchester City FC-e6af751504.png",
+  "color": "#65ABDF",
+  "record": "5-0-0"
+ },
+ {
+  "name": "Aston Villa FC",
+  "alias": "Villa",
+  "abbreviation": "ast",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Aston Villa FC-6a0dc1c7fe.png",
+  "color": "#6990DB",
+  "record": "1-1-3"
+ },
+ {
+  "name": "Manchester United FC",
+  "alias": "Man Utd",
+  "abbreviation": "mun",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Manchester United FC-05ec8891f0.png",
+  "color": "#c01b21",
+  "record": "1-2-2"
+ },
+ {
+  "name": "Chelsea FC",
+  "alias": "Chelsea",
+  "abbreviation": "che",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Chelsea FC-a99798da02.png",
+  "color": "#1f2fdb",
+  "record": "2-1-2"
+ },
+ {
+  "name": "Liverpool FC",
+  "alias": "Liverpool",
+  "abbreviation": "liv",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Liverpool FC-ae082e3941.png",
+  "color": "#cf2029",
+  "record": "2-3-0"
+ },
+ {
+  "name": "Brentford FC",
+  "alias": "Brentford",
+  "abbreviation": "bre",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Brentford FC-0585de7d82.png",
+  "color": "#aa1818",
+  "record": "2-3-0"
+ },
+ {
+  "name": "Everton FC",
+  "alias": "Everton",
+  "abbreviation": "eve",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Everton FC-ccf589080e.png",
+  "color": "#134F89",
+  "record": "2-3-0"
+ },
+ {
+  "name": "AFC Bournemouth",
+  "alias": "Bournemouth",
+  "abbreviation": "bou",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/AFC Bournemouth-f075521cbf.png",
+  "color": "#991616",
+  "record": "0-3-2"
+ },
+ {
+  "name": "West Ham United FC",
+  "alias": "West Ham",
+  "abbreviation": "wes",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/West Ham United FC-f999332e59.png",
+  "color": "#8c2c3e",
+  "record": "0-0-0"
+ },
+ {
+  "name": "Wolverhampton Wanderers FC",
+  "alias": "Wolves",
+  "abbreviation": "wol",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Wolverhampton Wanderers FC-34907605fa.png",
+  "color": "#c4951c",
+  "record": "0-0-0"
+ },
+ {
+  "name": "Burnley FC",
+  "alias": "Burnley",
+  "abbreviation": "bur",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/Burnley FC-c69a835080.png",
+  "color": "#911468",
+  "record": "0-0-0"
+ }
+]

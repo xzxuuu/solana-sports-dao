@@ -4,6 +4,8 @@ import path from "path";
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 dotenv.config();
 
+const SOL = 1_000_000_000;
+
 export const config = {
   executionMode: process.env.EXECUTION_MODE === "live" ? "live" : "paper",
   port: Number(process.env.PORT ?? 8787),
@@ -11,29 +13,56 @@ export const config = {
   solanaRpc: process.env.SOLANA_RPC_URL ?? "",
   programId: process.env.PROGRAM_ID ?? "AnPAy93SKwXmGTcZ6dWJpVkkhec6DbfydsF1ptrzPojw",
   governanceMint: process.env.GOVERNANCE_MINT ?? "",
+  /** Wallets that never vote or collect, such as the creator or a team allocation. Comma-separated. */
+  excludedHolders: (process.env.EXCLUDED_HOLDERS ?? "").split(",").map((wallet) => wallet.trim()).filter(Boolean),
   authorityKeypair: process.env.AUTHORITY_KEYPAIR ?? "",
   creatorKeypair: process.env.CREATOR_KEYPAIR ?? "",
   polygonRpc: process.env.POLYGON_RPC_URL ?? "https://polygon-rpc.com",
   polygonPrivateKey: process.env.POLYGON_PRIVATE_KEY ?? "",
+  polygonWallet: process.env.POLYGON_WALLET ?? "",
   builderCode: process.env.POLYMARKET_BUILDER_CODE ?? "",
   solanaChainId: process.env.SOLANA_CHAIN_ID ?? "1151111081099710",
   solanaUsdcMint:
     process.env.SOLANA_USDC_MINT ?? "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
   dividendUsdcAccount: process.env.DIVIDEND_USDC_ACCOUNT ?? "",
-  ctfAddress: process.env.CTF_ADDRESS ?? "",
+  ctfAddress: process.env.CTF_ADDRESS ?? "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+  negRiskAdapter: process.env.NEG_RISK_ADAPTER ?? "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296",
   collateralToken: process.env.COLLATERAL_TOKEN ?? "",
   gammaUrl: "https://gamma-api.polymarket.com",
   bridgeUrl: "https://bridge.polymarket.com",
   clobUrl: "https://clob.polymarket.com",
-  proposalsPerSport: 2,
+
+  /** The form closes every day at this UTC hour. 16:00 UTC is noon in New York. */
+  closeHourUtc: clampInt(process.env.ROUND_CLOSE_HOUR_UTC, 16, 0, 23),
+  /** First pass takes this many games per sport, then the slate fills by trading volume. */
+  gamesPerSport: clampInt(process.env.GAMES_PER_SPORT, 2, 1, 8),
+  /** A game only makes the slate if its thinnest market has this much order-book depth, so the bet can fill. */
+  minLiquidityUsd: Number(process.env.MIN_LIQUIDITY_USD ?? 10_000),
+  /** ...and a bid-ask spread no wider than this (0.05 = five cents). */
+  maxSpread: Number(process.env.MAX_SPREAD ?? 0.05),
+
+  /** Paper mode stands in for the on-chain treasury with these numbers. */
+  paperTreasuryLamports: String(Math.round(Number(process.env.PAPER_TREASURY_SOL ?? 18.4) * SOL)),
+  paperDailyFeeLamports: String(Math.round(Number(process.env.PAPER_DAILY_FEE_SOL ?? 1.82) * SOL)),
+  /** Used when the live SOL price can't be fetched. */
+  fallbackSolUsd: Number(process.env.FALLBACK_SOL_USD ?? 150),
 };
+
+function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  const value = Number(raw);
+  if (!Number.isInteger(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
 
 export function assertLiveConfig(): void {
   const missing = [
     ["POLYGON_PRIVATE_KEY", config.polygonPrivateKey],
+    ["POLYGON_WALLET", config.polygonWallet],
     ["AUTHORITY_KEYPAIR", config.authorityKeypair],
     ["SOLANA_RPC_URL", config.solanaRpc],
     ["GOVERNANCE_MINT", config.governanceMint],
+    ["DIVIDEND_USDC_ACCOUNT", config.dividendUsdcAccount],
+    ["COLLATERAL_TOKEN", config.collateralToken],
   ].filter(([, value]) => !value);
   if (missing.length > 0) {
     throw new Error(

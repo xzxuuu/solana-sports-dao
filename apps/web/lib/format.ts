@@ -1,0 +1,65 @@
+export const LIVE = process.env.NEXT_PUBLIC_EXECUTION_MODE === "live";
+
+/** USDC base units (6 decimals) → dollars. */
+export function usdc(units: string | bigint): number {
+  return Number(units) / 1_000_000;
+}
+
+export function sol(lamports: string): number {
+  return Number(lamports) / 1_000_000_000;
+}
+
+export function money(dollars: number, options: { cents?: boolean; sign?: boolean } = {}): string {
+  const cents = options.cents ?? Math.abs(dollars) < 100;
+  const text = Math.abs(dollars).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: cents ? 2 : 0,
+    maximumFractionDigits: cents ? 2 : 0,
+  });
+  if (dollars < 0) return `−${text}`;
+  return options.sign && dollars > 0 ? `+${text}` : text;
+}
+
+export function signed(value: number, digits = 1): string {
+  const text = Math.abs(value).toFixed(digits);
+  if (value > 0) return `+${text}`;
+  if (value < 0) return `−${text}`;
+  return text;
+}
+
+/** Market price → what a dollar returns if this side wins. */
+export function multiplier(price: number): string {
+  return `${(1 / Math.max(price, 0.01)).toFixed(price > 0.5 ? 2 : 1)}×`;
+}
+
+export function chance(price: number): string {
+  return `${Math.round(price * 100)}%`;
+}
+
+export function kickoff(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const days = Math.round((startOfDay(date) - startOfDay(now)) / 86_400_000);
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Tomorrow ${time}`;
+  return `${date.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+}
+
+export function shortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+/** How a pick feels, by the points on it. */
+export function conviction(points: number): string {
+  if (points <= 0) return "Skip";
+  if (points < 20) return "Hunch";
+  if (points < 40) return "Like it";
+  if (points < 65) return "Strong";
+  if (points < 100) return "Lock";
+  return "All in";
+}

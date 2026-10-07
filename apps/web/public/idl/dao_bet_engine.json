@@ -68,15 +68,6 @@
           }
         },
         {
-          "name": "proposal",
-          "writable": true
-        },
-        {
-          "name": "previous_proposal",
-          "writable": true,
-          "optional": true
-        },
-        {
           "name": "vote_record",
           "writable": true,
           "pda": {
@@ -119,8 +110,8 @@
           "type": "u64"
         },
         {
-          "name": "proposal_index",
-          "type": "u8"
+          "name": "percents",
+          "type": "bytes"
         },
         {
           "name": "weight",
@@ -159,6 +150,7 @@
         },
         {
           "name": "treasury",
+          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -179,6 +171,7 @@
         },
         {
           "name": "round",
+          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -548,6 +541,10 @@
         {
           "name": "outcome_index",
           "type": "u8"
+        },
+        {
+          "name": "game",
+          "type": "u8"
         }
       ]
     },
@@ -781,8 +778,8 @@
       ],
       "args": [
         {
-          "name": "won",
-          "type": "bool"
+          "name": "payout_usdc",
+          "type": "u64"
         },
         {
           "name": "distribution_root",
@@ -796,16 +793,16 @@
       ]
     },
     {
-      "name": "execute_winning_bet",
+      "name": "execute_book",
       "discriminator": [
-        234,
-        65,
-        189,
-        249,
-        165,
-        141,
-        212,
-        247
+        186,
+        213,
+        253,
+        220,
+        33,
+        251,
+        111,
+        33
       ],
       "accounts": [
         {
@@ -1127,6 +1124,92 @@
       ]
     },
     {
+      "name": "record_tally",
+      "discriminator": [
+        79,
+        89,
+        128,
+        167,
+        225,
+        247,
+        150,
+        235
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "treasury"
+          ]
+        },
+        {
+          "name": "treasury",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "round",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  111,
+                  117,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "round.id",
+                "account": "Round"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "votes",
+          "type": {
+            "vec": "u64"
+          }
+        },
+        {
+          "name": "total_weight",
+          "type": "u64"
+        },
+        {
+          "name": "cards_root",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "set_bridge_deposit",
       "discriminator": [
         10,
@@ -1376,46 +1459,85 @@
     },
     {
       "code": 6010,
-      "name": "MissingPreviousProposal",
-      "msg": "previous proposal account is required when changing votes"
+      "name": "BadAllocation",
+      "msg": "a ballot must split exactly 100 points across this round's proposals"
     },
     {
       "code": 6011,
+      "name": "MissingProposal",
+      "msg": "every proposal the ballot adds or removes points from must be passed in index order"
+    },
+    {
+      "code": 6012,
+      "name": "BadGame",
+      "msg": "game index is out of range"
+    },
+    {
+      "code": 6013,
       "name": "BadProposalAccount",
       "msg": "proposal does not belong to this round"
     },
     {
-      "code": 6012,
+      "code": 6014,
       "name": "NotExecuted",
       "msg": "round is not awaiting settlement"
     },
     {
-      "code": 6013,
+      "code": 6015,
       "name": "NotSettledWin",
       "msg": "round is not a settled win"
     },
     {
-      "code": 6014,
+      "code": 6016,
       "name": "ZeroPayout",
-      "msg": "no new USDC has arrived in the dividend vault"
+      "msg": "payout is zero or more than the unassigned USDC in the dividend vault"
     },
     {
-      "code": 6015,
+      "code": 6017,
       "name": "InvalidDeposit",
       "msg": "bridge deposit address is missing or invalid"
     },
     {
-      "code": 6016,
+      "code": 6018,
       "name": "ArithmeticOverflow",
       "msg": "arithmetic overflow"
     },
     {
-      "code": 6017,
+      "code": 6019,
       "name": "BadTokenAccount",
       "msg": "voter token account does not match the governance mint"
+    },
+    {
+      "code": 6020,
+      "name": "SnapshotMissing",
+      "msg": "this round has no holder snapshot yet, so votes can't be weighed"
+    },
+    {
+      "code": 6021,
+      "name": "TallyLocked",
+      "msg": "this round already has a tally, from on-chain ballots or an earlier record_tally"
     }
   ],
   "types": [
+    {
+      "name": "BookLine",
+      "docs": [
+        "One funded side of the day's book."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "proposal_index",
+            "type": "u8"
+          },
+          {
+            "name": "stake_lamports",
+            "type": "u64"
+          }
+        ]
+      }
+    },
     {
       "name": "ClaimRecord",
       "type": {
@@ -1454,6 +1576,13 @@
             "type": "u8"
           },
           {
+            "name": "game",
+            "docs": [
+              "Both sides of one matchup share a game. The book funds at most one side per game."
+            ],
+            "type": "u8"
+          },
+          {
             "name": "condition_id",
             "type": {
               "array": [
@@ -1468,6 +1597,9 @@
           },
           {
             "name": "votes",
+            "docs": [
+              "Sum over ballots of weight times the percent that ballot gave this side."
+            ],
             "type": "u64"
           },
           {
@@ -1505,7 +1637,8 @@
           {
             "name": "snapshot_root",
             "docs": [
-              "Zero root means dev mode: vote weight is the live token balance."
+              "Merkle root of holder weights. Zero means no snapshot yet: `cast_vote` refuses",
+              "(or, in `dev-voting` builds, falls back to live balances)."
             ],
             "type": {
               "array": [
@@ -1523,7 +1656,23 @@
             "type": "u8"
           },
           {
-            "name": "winning_index",
+            "name": "book",
+            "docs": [
+              "Sides funded by `execute_book`, strongest first. Only the first `book_len` are set."
+            ],
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "BookLine"
+                  }
+                },
+                3
+              ]
+            }
+          },
+          {
+            "name": "book_len",
             "type": "u8"
           },
           {
@@ -1532,6 +1681,13 @@
           },
           {
             "name": "payout_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "claimed_usdc",
+            "docs": [
+              "USDC already claimed against `distribution_root`. Never exceeds `payout_usdc`."
+            ],
             "type": "u64"
           },
           {
@@ -1552,7 +1708,23 @@
           },
           {
             "name": "total_vote_weight",
+            "docs": [
+              "Sum of every ballot's weight. A side's crowd share is `votes / total_vote_weight` percent."
+            ],
             "type": "u64"
+          },
+          {
+            "name": "cards_root",
+            "docs": [
+              "SHA-256 over the published signed cards when the tally came from `record_tally`.",
+              "All zeros when ballots were cast on chain with `cast_vote`."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           },
           {
             "name": "bump",
@@ -1630,7 +1802,7 @@
           {
             "name": "accounted_dividend_usdc",
             "docs": [
-              "Dividend-vault USDC already assigned to claim trees."
+              "Dividend-vault USDC assigned to claim trees and not yet claimed."
             ],
             "type": "u64"
           },
@@ -1666,12 +1838,20 @@
             "type": "pubkey"
           },
           {
-            "name": "proposal_index",
-            "type": "u8"
-          },
-          {
             "name": "weight",
             "type": "u64"
+          },
+          {
+            "name": "percents",
+            "docs": [
+              "Percent per proposal index. Sums to 100 once a ballot is cast."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
           },
           {
             "name": "bump",

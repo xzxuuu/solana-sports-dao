@@ -9,13 +9,10 @@ export type BuyRequest = {
 
 /**
  * Live orders go through CLOB V2 (`@polymarket/clob-client-v2`): pUSD collateral,
- * EIP-712 domain version 2, and the market's neg-risk flag. Paper mode records
- * a simulated fill so the rest of the state machine can run without keys.
+ * EIP-712 domain version 2, and the market's neg-risk flag. The package is
+ * imported on demand so paper mode never needs it installed.
  */
 export async function placeOutcomeBuy(request: BuyRequest): Promise<{ orderId: string }> {
-  if (config.executionMode !== "live") {
-    return { orderId: `paper-${request.conditionId.slice(0, 12)}` };
-  }
   assertLiveConfig();
 
   const specifier = "@polymarket/clob-client-v2";

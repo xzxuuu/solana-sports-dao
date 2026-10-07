@@ -2,23 +2,42 @@
 
 import { useEffect, useState } from "react";
 
-export function Countdown({ endTs }: { endTs: string }) {
-  const [label, setLabel] = useState("00:00:00");
-
+export function useCountdown(endTs: string | null): { ms: number; parts: [string, string, string] } {
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const tick = () => {
-      const remaining = Math.max(0, new Date(endTs).getTime() - Date.now());
-      const hours = Math.floor(remaining / 3_600_000);
-      const minutes = Math.floor((remaining % 3_600_000) / 60_000);
-      const seconds = Math.floor((remaining % 60_000) / 1000);
-      setLabel(
-        [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":"),
-      );
-    };
-    tick();
-    const id = window.setInterval(tick, 1000);
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [endTs]);
+  }, []);
+  const ms = endTs ? Math.max(0, new Date(endTs).getTime() - now) : 0;
+  const hours = Math.floor(ms / 3_600_000);
+  const minutes = Math.floor((ms % 3_600_000) / 60_000);
+  const seconds = Math.floor((ms % 60_000) / 1000);
+  return { ms, parts: [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")) as [string, string, string] };
+}
 
-  return <span className="font-display text-4xl tabular-nums tracking-wider">{label}</span>;
+/** Stadium-scoreboard countdown: three lit tiles. */
+export function Scoreboard({ endTs, size = "lg" }: { endTs: string | null; size?: "sm" | "lg" }) {
+  const { ms, parts } = useCountdown(endTs);
+  const urgent = endTs !== null && ms < 3_600_000;
+  const tile =
+    size === "lg"
+      ? "min-w-[3.1rem] px-2 py-1 text-4xl sm:text-5xl"
+      : "min-w-[2rem] px-1.5 py-0.5 text-xl";
+  return (
+    <span className="inline-flex items-center gap-1" role="timer" aria-label={`${parts[0]} hours ${parts[1]} minutes ${parts[2]} seconds left`}>
+      {parts.map((part, index) => (
+        <span key={index} className="inline-flex items-center gap-1">
+          {index > 0 ? <span className={`numeral ${size === "lg" ? "text-3xl" : "text-lg"} animate-blink text-mute`}>:</span> : null}
+          <span
+            className={`numeral rounded-lg border bg-night/80 text-center leading-none shadow-[inset_0_-8px_16px_rgba(0,0,0,0.45)] ${tile} ${
+              urgent ? "border-flare/50 text-flare" : "border-line text-volt"
+            }`}
+            style={{ textShadow: urgent ? "0 0 18px rgb(var(--flare) / 0.6)" : "0 0 18px rgb(var(--volt) / 0.45)" }}
+          >
+            {part}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
 }

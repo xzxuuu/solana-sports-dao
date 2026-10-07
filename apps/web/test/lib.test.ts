@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { ProposalView, RoundView } from "@dao-bet/shared";
+import { projectCrowd, sameAllocations, totalPoints } from "../lib/book";
+import { chance, conviction, money, multiplier, signed } from "../lib/format";
+
+function round(crowd: number[], voters: number): RoundView {
+  return {
+    roundId: 1,
+    status: "open",
+    startTs: "",
+    endTs: "",
+    voters,
+    crowdWeight: voters,
+    sampleCommit: "",
+    treasuryLamports: "0",
+    dailyFeeLamports: "0",
+    solUsd: 0,
+    stakeLamports: "0",
+    stakeUsdc: "0",
+    payoutUsdc: "0",
+    bets: [],
+    proposals: crowd.map((value, index) => ({ index, game: index >> 1, crowd: value }) as ProposalView),
+  };
+}
+
+const crowdOf = (proposals: ProposalView[]) => proposals.map((proposal) => Math.round(proposal.crowd * 100) / 100);
+
+describe("projectCrowd", () => {
+  it("adds a first-time ballot as a new voter", () => {
+    // One voter already put 100 on side 0.
+    assert.deepEqual(crowdOf(projectCrowd(round([100, 0, 0, 0], 1), {}, { "2": 100 })), [50, 0, 50, 0]);
+  });
+
+  it("swaps a saved ballot for the edited one without adding a voter", () => {
+    const current = round([60, 0, 40, 0], 2); // A: 0→100. B: 0→20, 2→80.
+    assert.deepEqual(crowdOf(projectCrowd(current, { "0": 20, "2": 80 }, { "3": 100 })), [50, 0, 0, 50]);
+  });
+
+  it("removes you from the crowd when you clear a saved ballot", () => {
+    assert.deepEqual(crowdOf(projectCrowd(round([60, 0, 40, 0], 2), { "0": 20, "2": 80 }, {})), [100, 0, 0, 0]);
+  });
+
+  it("matches the server when nothing changed", () => {
+    const current = round([60, 0, 40, 0], 2);
+    assert.deepEqual(crowdOf(projectCrowd(current, { "0": 20, "2": 80 }, { "0": 20, "2": 80 })), [60, 0, 40, 0]);
+  });
+
+  it("weighs your card by your balance once it's live", () => {
+    // 300 tokens already all-in on side 0; you hold 100 and go all-in on side 2.
+    const current = { ...round([100, 0, 0, 0], 1), crowdWeight: 300 };
+    assert.deepEqual(crowdOf(projectCrowd(current, {}, { "2": 100 }, 100)), [75, 0, 25, 0]);
+  });
+
+  it("is all zeros with nobody in", () => {
+    assert.deepEqual(crowdOf(projectCrowd(round([0, 0], 0), {}, {})), [0, 0]);
+  });
+});
+
+describe("allocations", () => {
+  it("sums and compares, treating missing keys as zero", () => {
+    assert.equal(totalPoints({ "0": 40, "3": 60 }), 100);
+    assert.ok(sameAllocations({ "0": 40, "1": 0 }, { "0": 40 }));
+    assert.ok(!sameAllocations({ "0": 40 }, { "0": 45 }));
+  });
+});
+
+describe("format", () => {
+  it("prints money, signs, and odds the way the UI expects", () => {
+    assert.equal(money(212.3576), "$212");
+    assert.equal(money(42.5), "$42.50");
+    assert.equal(money(-17.99), "−$17.99");
+    assert.equal(money(106, { sign: true, cents: false }), "+$106");
+    assert.equal(signed(-25.6), "−25.6");
+    assert.equal(signed(0), "0.0");
+    assert.equal(chance(0.645), "65%");
+    assert.equal(multiplier(0.36), "2.8×");
+    assert.equal(multiplier(0.64), "1.56×");
+  });
+
+  it("labels conviction by points", () => {
+    assert.deepEqual([0, 10, 25, 50, 90, 100].map(conviction), ["Skip", "Hunch", "Like it", "Strong", "Lock", "All in"]);
+  });
+});

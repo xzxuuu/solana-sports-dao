@@ -1,11 +1,16 @@
+import type { Proposal, Round, Sport } from "@prisma/client";
+import { MAX_GAMES, SPORT_CATEGORIES, buildBook } from "@dao-bet/shared";
 import { prisma } from "../db";
 import { config } from "../config";
-import { fetchSportsMarkets } from "../polymarket/gamma";
-import { placeOutcomeBuy } from "../polymarket/clob";
-import { redeemWinningShares } from "../polymarket/redeem";
-import { createDepositAddresses, createWithdrawAddresses, waitForBridge } from "../polymarket/bridge";
-import { depositCreatorSurplus } from "../solana/treasury";
-import type { Sport } from "@prisma/client";
+import { fetchCandidateGames, fetchResults, sideResult, type CandidateGame } from "../polymarket/gamma";
+import { lamportsToUsdc, solUsd } from "../prices";
+import { executeLiveBook, liveFollowUp, syncLiveRound } from "../live";
+import { invalidateScoreboard } from "../api";
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+/** Second-pass fill never lets one sport take more than this many games. */
+const MAX_PER_SPORT = 4;
 
 let ticking = false;
 
@@ -13,210 +18,301 @@ export async function tick(): Promise<void> {
   if (ticking) return;
   ticking = true;
   try {
-    await ingestMarkets();
-    await depositCreatorSurplus().catch((error: unknown) => {
-      console.warn("creator fee sweep skipped", error);
-    });
-    await closeExpiredRound();
+    await step("close", closeDueRound);
+    await step("slate", maintainOpenRound);
+    await step("results", resolveResults);
+    if (config.executionMode === "live") await step("live", liveFollowUp);
   } finally {
     ticking = false;
   }
 }
 
-async function ingestMarkets(): Promise<void> {
+async function step(name: string, run: () => Promise<void>): Promise<void> {
   try {
-    const markets = await fetchSportsMarkets();
-    for (const market of markets) {
-      await prisma.market.upsert({
-        where: { conditionId: market.conditionId },
-        update: {
-          yesPrice: market.yesPrice,
-          noPrice: market.noPrice,
-          active: true,
-          question: market.question,
-          matchup: market.matchup,
-        },
-        create: {
-          conditionId: market.conditionId,
-          sport: market.sport as Sport,
-          league: market.league,
-          question: market.question,
-          eventSlug: market.eventSlug,
-          matchup: market.matchup,
-          outcomeYes: market.outcomeYes,
-          outcomeNo: market.outcomeNo,
-          yesTokenId: market.yesTokenId,
-          noTokenId: market.noTokenId,
-          yesPrice: market.yesPrice,
-          noPrice: market.noPrice,
-          negRisk: market.negRisk,
-          endDate: market.endDate,
-        },
-      });
-    }
-    if (config.executionMode === "live") {
-      await ensureLiveRound();
-    }
+    await run();
   } catch (error) {
-    console.warn("market ingest skipped", error);
+    console.warn(`tick step "${name}" failed`, error);
   }
 }
 
-async function ensureLiveRound(): Promise<void> {
-  const open = await prisma.round.findFirst({ where: { status: "open" } });
-  if (open) return;
-  const markets = await prisma.market.findMany({ where: { active: true }, orderBy: { updatedAt: "desc" } });
-  const picked = ["nfl", "mlb", "nba", "soccer"].flatMap((sport) =>
-    markets.filter((market) => market.sport === sport).slice(0, config.proposalsPerSport),
+/** The next daily close at least an hour away, so a fresh form is never seconds from locking. */
+export function nextClose(after: Date): Date {
+  const close = new Date(
+    Date.UTC(after.getUTCFullYear(), after.getUTCMonth(), after.getUTCDate(), config.closeHourUtc),
   );
-  if (picked.length === 0) return;
-  const latest = await prisma.round.findFirst({ orderBy: { id: "desc" } });
-  const id = (latest?.id ?? 0) + 1;
-  const now = new Date();
-  await prisma.round.create({
-    data: {
-      id,
-      status: "open",
-      startTs: now,
-      endTs: new Date(now.getTime() + 24 * 60 * 60 * 1000),
-      treasuryLamports: "0",
-      dailyFeeLamports: "0",
-      proposals: {
-        create: picked.map((market, index) => ({
-          index,
-          sport: market.sport,
-          conditionId: market.conditionId,
-          question: market.question,
-          eventSlug: market.eventSlug,
-          matchup: market.matchup,
-          outcomeLabel: market.outcomeYes,
-          outcomeIndex: 0,
-          yesPrice: market.yesPrice,
-          noPrice: market.noPrice,
-          yesTokenId: market.yesTokenId,
-          noTokenId: market.noTokenId,
-          negRisk: market.negRisk,
-          polymarketUrl: `https://polymarket.com/event/${market.eventSlug}`,
-        })),
-      },
-    },
-  });
+  while (close.getTime() <= after.getTime() + HOUR) close.setTime(close.getTime() + DAY);
+  return close;
 }
 
-async function closeExpiredRound(): Promise<void> {
+/**
+ * A round's slate is every game that starts in the 24 hours after its form
+ * closes. Each game belongs to exactly one round, and nothing on the slate has
+ * started by the time the bets go in.
+ */
+function slateWindow(round: Pick<Round, "endTs">): [Date, Date] {
+  return [round.endTs, new Date(round.endTs.getTime() + DAY)];
+}
+
+async function maintainOpenRound(): Promise<void> {
+  let round = await prisma.round.findFirst({
+    where: { status: "open" },
+    orderBy: { id: "desc" },
+    include: { proposals: true },
+  });
+  if (!round) {
+    const latest = await prisma.round.findFirst({ orderBy: { id: "desc" } });
+    const now = new Date();
+    // After a close, the next form picks up exactly where the last one ended.
+    const endTs =
+      latest && latest.endTs.getTime() + DAY > now.getTime() + HOUR
+        ? new Date(latest.endTs.getTime() + DAY)
+        : nextClose(now);
+    round = await prisma.round.create({
+      data: {
+        id: (latest?.id ?? 0) + 1,
+        status: "open",
+        startTs: now,
+        endTs,
+        treasuryLamports: config.paperTreasuryLamports,
+        dailyFeeLamports: config.paperDailyFeeLamports,
+      },
+      include: { proposals: true },
+    });
+    console.log(`opened round ${round.id}, closes ${round.endTs.toISOString()}`);
+  }
+
+  const [from, to] = slateWindow(round);
+  const candidates = await fetchCandidateGames(from, to);
+  await refreshPrices(round.proposals, candidates);
+  const added = pickAdditions(round.proposals, candidates);
+  if (added.length > 0) {
+    await appendGames(round.id, round.proposals, added);
+    console.log(`round ${round.id}: added ${added.map((game) => game.title).join(", ")}`);
+  }
+  if (config.executionMode === "live") await syncLiveRound(round.id);
+}
+
+async function refreshPrices(proposals: Proposal[], candidates: CandidateGame[]): Promise<void> {
+  const bySide = new Map<string, number>();
+  for (const game of candidates) {
+    for (const side of game.sides) bySide.set(`${side.conditionId}:${side.outcomeIndex}`, side.price);
+  }
+  await Promise.all(
+    proposals.flatMap((proposal) => {
+      const price = bySide.get(`${proposal.conditionId}:${proposal.outcomeIndex}`);
+      if (price === undefined || price === proposal.price) return [];
+      return [prisma.proposal.update({ where: { id: proposal.id }, data: { price } })];
+    }),
+  );
+}
+
+/**
+ * New games for the slate: the busiest few per sport first, then the busiest
+ * of the rest, by dollars traded in the last 24 hours. A game whose market is
+ * too thin or too wide to take the bet never makes it.
+ */
+export function pickAdditions(existing: Proposal[], candidates: CandidateGame[]): CandidateGame[] {
+  const taken = new Set(existing.map((proposal) => proposal.eventSlug));
+  const counts = new Map<string, number>();
+  for (const slug of taken) {
+    const sport = existing.find((proposal) => proposal.eventSlug === slug)?.sport;
+    if (sport) counts.set(sport, (counts.get(sport) ?? 0) + 1);
+  }
+  let room = MAX_GAMES - taken.size;
+  const pool = candidates
+    .filter((game) => !taken.has(game.eventSlug) && isBettable(game))
+    .sort((a, b) => b.volume - a.volume);
+  const picked: CandidateGame[] = [];
+  const take = (game: CandidateGame) => {
+    picked.push(game);
+    taken.add(game.eventSlug);
+    counts.set(game.sport, (counts.get(game.sport) ?? 0) + 1);
+    room -= 1;
+  };
+  for (const sport of SPORT_CATEGORIES) {
+    for (const game of pool) {
+      if (room <= 0) break;
+      if (game.sport !== sport || taken.has(game.eventSlug)) continue;
+      if ((counts.get(sport) ?? 0) >= config.gamesPerSport) break;
+      take(game);
+    }
+  }
+  for (const game of pool) {
+    if (room <= 0) break;
+    if (taken.has(game.eventSlug) || (counts.get(game.sport) ?? 0) >= MAX_PER_SPORT) continue;
+    take(game);
+  }
+  return picked;
+}
+
+export function isBettable(game: Pick<CandidateGame, "liquidity" | "spread">): boolean {
+  return game.liquidity >= config.minLiquidityUsd && game.spread <= config.maxSpread;
+}
+
+/** Slates only grow. Indexes never move, so a saved ballot always means the same sides. */
+async function appendGames(roundId: number, existing: Proposal[], games: CandidateGame[]): Promise<void> {
+  let nextIndex = existing.reduce((max, proposal) => Math.max(max, proposal.index + 1), 0);
+  let nextGame = existing.reduce((max, proposal) => Math.max(max, proposal.game + 1), 0);
+  const rows = games.flatMap((game) => {
+    const gameIndex = nextGame;
+    nextGame += 1;
+    return game.sides.map((side, sideIndex) => {
+      const index = nextIndex;
+      nextIndex += 1;
+      return {
+        roundId,
+        index,
+        game: gameIndex,
+        sport: game.sport as Sport,
+        league: game.league,
+        leagueName: game.leagueName,
+        eventSlug: game.eventSlug,
+        title: game.title,
+        conditionId: side.conditionId,
+        outcomeIndex: side.outcomeIndex,
+        tokenId: side.tokenId,
+        negRisk: side.negRisk,
+        team: side.team,
+        teamAbbr: side.teamAbbr,
+        teamLogo: side.teamLogo,
+        teamColor: side.teamColor,
+        teamRecord: side.teamRecord,
+        opponent: game.sides[1 - sideIndex].team,
+        gameStart: game.gameStart,
+        price: side.price,
+        polymarketUrl: `https://polymarket.com/event/${game.eventSlug}`,
+      };
+    });
+  });
+  await prisma.proposal.createMany({ data: rows, skipDuplicates: true });
+}
+
+async function closeDueRound(): Promise<void> {
   const round = await prisma.round.findFirst({
     where: { status: "open", endTs: { lte: new Date() } },
-    include: { proposals: true },
+    orderBy: { id: "asc" },
+    include: { proposals: { orderBy: { index: "asc" } } },
   });
   if (!round) return;
 
-  const tallies = new Map<number, bigint>();
-  for (const proposal of round.proposals) {
-    tallies.set(proposal.index, BigInt(proposal.votes));
-  }
-  let best = 0n;
-  let winner: number | null = null;
-  let tie = false;
-  for (const [index, votes] of tallies) {
-    if (votes > best) {
-      best = votes;
-      winner = index;
-      tie = false;
-    } else if (votes === best && votes > 0n) {
-      tie = true;
-    }
-  }
-
-  if (tie || winner == null || best === 0n) {
-    await prisma.round.update({
-      where: { id: round.id },
-      data: { status: "cancelled", winningIndex: null, stakeLamports: "0" },
-    });
+  if (config.executionMode === "live") {
+    await executeLiveBook(round);
     return;
   }
 
-  const winning = round.proposals.find((proposal) => proposal.index === winner);
-  if (!winning) return;
-  const stake = round.dailyFeeLamports;
-  await prisma.round.update({
-    where: { id: round.id },
-    data: { status: "executed", winningIndex: winner, stakeLamports: stake },
-  });
+  const usd = await solUsd();
+  const placed = await prisma.$transaction(async (tx) => {
+    // Same lock the ballot endpoint takes, so a ballot can't land between reading the crowd and writing the book.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BigInt(round.id)})`;
+    const fresh = await tx.round.findUnique({ where: { id: round.id }, include: { proposals: { orderBy: { index: "asc" } } } });
+    if (!fresh || fresh.status !== "open") return null;
 
-  if (config.executionMode === "live") {
-    await executeLive(round.id, winning, stake);
-  } else {
-    const order = await placeOutcomeBuy({
-      conditionId: winning.conditionId,
-      tokenId: winning.outcomeIndex === 0 ? winning.yesTokenId : winning.noTokenId,
-      negRisk: winning.negRisk,
-      usdcAmount: Number(stake) / 1e9,
-    });
-    const sol = Number(stake) / 1e9;
-    const payout = Math.round(sol * 150 * 1.4 * 1e6).toString();
-    await redeemWinningShares({
-      conditionId: `0x${winning.conditionId.replace(/^0x/, "").padStart(64, "0")}` as `0x${string}`,
-      outcomeIndex: winning.outcomeIndex,
-    });
-    await prisma.execution.create({
-      data: {
+    // If the keeper was down at the close, games may already be under way. Their prices are stale, so leave them out.
+    const now = Date.now();
+    const book = buildBook(fresh.proposals.filter((proposal) => proposal.gameStart.getTime() > now));
+    if (book.length === 0) {
+      await tx.round.update({ where: { id: round.id }, data: { status: "cancelled" } });
+      return 0;
+    }
+
+    const stake = BigInt(fresh.dailyFeeLamports);
+    const weights = book.map((line) => line.crowd);
+    const lamports = splitStake(stake, weights);
+    // Split the dollar value the same way so the lines always add up to the round's stake.
+    const usdc = splitStake(lamportsToUsdc(stake, usd), weights);
+    const byIndex = new Map(fresh.proposals.map((proposal) => [proposal.index, proposal]));
+    await tx.bet.createMany({
+      data: book.map((line, slot) => ({
         roundId: round.id,
-        mode: "paper",
-        orderId: order.orderId,
-        bridgeStatus: "COMPLETED",
-        detail: "simulated fill",
+        proposalIndex: line.index,
+        crowd: line.crowd,
+        stakeShare: line.stakeShare,
+        stakeLamports: lamports[slot].toString(),
+        stakeUsdc: usdc[slot].toString(),
+        entryPrice: byIndex.get(line.index)?.price ?? 0.5,
+      })),
+    });
+    await tx.execution.create({
+      data: { roundId: round.id, mode: "paper", detail: `paper book at ${usd.toFixed(2)} USD/SOL` },
+    });
+    await tx.round.update({
+      where: { id: round.id },
+      data: {
+        status: "executed",
+        solUsd: usd,
+        stakeLamports: stake.toString(),
+        stakeUsdc: lamportsToUsdc(stake, usd).toString(),
       },
     });
-    await prisma.settlement.create({
-      data: { roundId: round.id, won: true, payoutUsdc: payout },
-    });
-    await prisma.round.update({
-      where: { id: round.id },
-      data: { status: "settled_win", payoutUsdc: payout },
-    });
-  }
+    return book.length;
+  });
+  if (placed === 0) console.log(`round ${round.id} closed with nothing over the floor`);
+  else if (placed) console.log(`round ${round.id} placed ${placed} paper bets`);
 }
 
-async function executeLive(
-  roundId: number,
-  winning: {
-    conditionId: string;
-    outcomeIndex: number;
-    yesTokenId: string;
-    noTokenId: string;
-    negRisk: boolean;
-  },
-  stake: string,
-): Promise<void> {
-  const polygonWallet = process.env.POLYGON_WALLET as `0x${string}` | undefined;
-  if (!polygonWallet || !config.dividendUsdcAccount) {
-    throw new Error("live execution needs POLYGON_WALLET and DIVIDEND_USDC_ACCOUNT");
-  }
-  const deposit = await createDepositAddresses(polygonWallet);
-  const arrived = await waitForBridge(deposit.svm);
-  const order = await placeOutcomeBuy({
-    conditionId: winning.conditionId,
-    tokenId: winning.outcomeIndex === 0 ? winning.yesTokenId : winning.noTokenId,
-    negRisk: winning.negRisk,
-    usdcAmount: Number(stake) / 1e9,
-  });
-  const redeemTx = await redeemWinningShares({
-    conditionId: `0x${winning.conditionId}` as `0x${string}`,
-    outcomeIndex: winning.outcomeIndex,
-  });
-  const withdraw = await createWithdrawAddresses({
-    polygonWallet,
-    recipientAddr: config.dividendUsdcAccount,
-  });
-  await waitForBridge(withdraw.evm);
-  await prisma.execution.create({
-    data: {
-      roundId,
-      mode: "live",
-      orderId: order.orderId,
-      bridgeStatus: arrived.status ?? "COMPLETED",
-      signature: redeemTx,
-      detail: `svm deposit ${deposit.svm}`,
+/** Integer split in proportion to `weights`; rounding dust goes to the first (strongest) line. */
+export function splitStake(stake: bigint, weights: number[]): bigint[] {
+  const scaled = weights.map((weight) => BigInt(Math.round(weight * 10_000)));
+  const total = scaled.reduce((sum, weight) => sum + weight, 0n);
+  if (total === 0n) return weights.map(() => 0n);
+  const shares = scaled.map((weight) => (stake * weight) / total);
+  shares[0] += stake - shares.reduce((sum, share) => sum + share, 0n);
+  return shares;
+}
+
+/**
+ * Grade every side of every closed slate from Polymarket's own resolution, so
+ * the book settles on real results and every pick on the leaderboard counts.
+ */
+async function resolveResults(): Promise<void> {
+  const now = Date.now();
+  const due = await prisma.proposal.findMany({
+    where: {
+      result: null,
+      gameStart: { lte: new Date(now - 2 * HOUR) },
+      round: { status: { not: "open" } },
     },
+    take: 200,
   });
+  if (due.length > 0) {
+    const results = await fetchResults(due.map((proposal) => proposal.conditionId));
+    const updates = due.flatMap((proposal) => {
+      const found = results.get(proposal.conditionId);
+      // A game that never resolves within a week is treated as void.
+      const stale = proposal.gameStart.getTime() < now - 7 * DAY;
+      if (!found && !stale) return [];
+      const result = found ? sideResult(found, proposal.outcomeIndex) : "void";
+      return [prisma.proposal.update({ where: { id: proposal.id }, data: { result } })];
+    });
+    await Promise.all(updates);
+    if (updates.length > 0) invalidateScoreboard();
+  }
+
+  const pending = await prisma.bet.findMany({ where: { status: "pending" }, include: { round: { include: { proposals: true } } } });
+  for (const bet of pending) {
+    const proposal = bet.round.proposals.find((item) => item.index === bet.proposalIndex);
+    if (!proposal?.result) continue;
+    const stake = BigInt(bet.stakeUsdc);
+    const payout =
+      proposal.result === "won"
+        ? (stake * 1_000_000n) / BigInt(Math.max(1, Math.round(bet.entryPrice * 1_000_000)))
+        : proposal.result === "void"
+          ? stake
+          : 0n;
+    await prisma.bet.update({
+      where: { id: bet.id },
+      data: { status: proposal.result, payoutUsdc: payout.toString() },
+    });
+  }
+
+  const executed = await prisma.round.findMany({ where: { status: "executed" }, include: { bets: true } });
+  for (const round of executed) {
+    if (round.bets.length === 0 || round.bets.some((bet) => bet.status === "pending")) continue;
+    const payout = round.bets.reduce((sum, bet) => sum + BigInt(bet.payoutUsdc), 0n);
+    await prisma.round.update({
+      where: { id: round.id },
+      data: { status: "settled", payoutUsdc: payout.toString() },
+    });
+    console.log(`round ${round.id} settled, paid ${Number(payout) / 1e6} USDC`);
+  }
 }

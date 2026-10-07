@@ -2,13 +2,13 @@ use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token::{self, Mint, Token, TokenAccount, Transfer};
 
-use crate::constants::BPS_DENOMINATOR;
+use crate::constants::{BPS_DENOMINATOR, CONVICTION_FLOOR, MAX_FILLED_LINES, MAX_GAMES};
 use crate::error::DaoError;
 use crate::merkle::{leaf_hash, verify_proof};
-use crate::state::{ClaimRecord, Proposal, Round, RoundStatus, Treasury};
+use crate::state::{BookLine, ClaimRecord, Proposal, Round, RoundStatus, Treasury};
 
 #[derive(Accounts)]
-pub struct ExecuteWinningBet<'info> {
+pub struct ExecuteBook<'info> {
     #[account(mut, seeds = [b"treasury"], bump = treasury.bump)]
     pub treasury: Account<'info, Treasury>,
     #[account(
@@ -22,12 +22,24 @@ pub struct ExecuteWinningBet<'info> {
     pub bridge_destination: UncheckedAccount<'info>,
 }
 
-pub fn execute_winning_bet(ctx: Context<ExecuteWinningBet>) -> Result<()> {
+#[derive(Clone, Copy)]
+struct Candidate {
+    index: u8,
+    votes: u64,
+}
+
+/// Close the form and fund the book. Remaining accounts are every proposal in
+/// the round, in index order. Mirrors `buildBook` in `packages/shared`:
+/// per game keep the side with more votes (an exact tie skips the game), drop
+/// sides under the conviction floor, keep the strongest three, and split the
+/// stake in proportion to their votes.
+pub fn execute_book(ctx: Context<ExecuteBook>) -> Result<()> {
     let proposal_count = ctx.accounts.round.proposal_count;
     let round_id = ctx.accounts.round.id;
     let end_ts = ctx.accounts.round.end_ts;
     let fees_baseline = ctx.accounts.round.fees_baseline;
     let status = ctx.accounts.round.status;
+    let total_weight = ctx.accounts.round.total_vote_weight;
     let current_round = ctx.accounts.treasury.current_round;
     let bet_bps = ctx.accounts.treasury.bet_bps;
     let max_bet = ctx.accounts.treasury.max_bet_lamports;
@@ -44,9 +56,9 @@ pub fn execute_winning_bet(ctx: Context<ExecuteWinningBet>) -> Result<()> {
         DaoError::BadProposalAccount
     );
 
-    let mut best_votes: u64 = 0;
-    let mut winner: Option<u8> = None;
-    let mut tie = false;
+    // Per game: the leading side, and whether another side matched it exactly.
+    let mut leaders: [Option<Candidate>; MAX_GAMES as usize] = [None; MAX_GAMES as usize];
+    let mut tied = [false; MAX_GAMES as usize];
     let program_id = *ctx.program_id;
     let round_id_bytes = round_id.to_le_bytes();
 
@@ -61,26 +73,43 @@ pub fn execute_winning_bet(ctx: Context<ExecuteWinningBet>) -> Result<()> {
         let data = info.try_borrow_data()?;
         let mut slice: &[u8] = &data;
         let proposal = Proposal::try_deserialize(&mut slice)?;
+        drop(data);
         require!(proposal.round == round_id, DaoError::BadProposalAccount);
         require!(proposal.index == index, DaoError::BadProposalAccount);
-        let votes = proposal.votes;
-        drop(data);
+        let game = proposal.game as usize;
+        require!(game < MAX_GAMES as usize, DaoError::BadGame);
 
-        if votes > best_votes {
-            best_votes = votes;
-            winner = Some(index);
-            tie = false;
-        } else if votes == best_votes && votes > 0 {
-            tie = true;
+        let candidate = Candidate { index, votes: proposal.votes };
+        match leaders[game] {
+            None => leaders[game] = Some(candidate),
+            Some(current) if candidate.votes > current.votes => {
+                leaders[game] = Some(candidate);
+                tied[game] = false;
+            }
+            Some(current) if candidate.votes == current.votes => tied[game] = true,
+            Some(_) => {}
         }
     }
 
-    if tie || winner.is_none() || best_votes == 0 {
-        let round = &mut ctx.accounts.round;
-        round.status = RoundStatus::Cancelled;
-        round.winning_index = crate::constants::NO_WINNER;
-        round.stake_lamports = 0;
-        msg!("round {} cancelled", round_id);
+    // crowd% = votes / total_weight, so crowd% >= floor  <=>  votes >= floor * total_weight.
+    let floor = (total_weight as u128) * (CONVICTION_FLOOR as u128);
+    let mut lines: Vec<Candidate> = Vec::with_capacity(MAX_GAMES as usize);
+    for game in 0..(MAX_GAMES as usize) {
+        if tied[game] {
+            continue;
+        }
+        if let Some(candidate) = leaders[game] {
+            if candidate.votes > 0 && (candidate.votes as u128) >= floor {
+                lines.push(candidate);
+            }
+        }
+    }
+    lines.sort_by(|a, b| b.votes.cmp(&a.votes).then(a.index.cmp(&b.index)));
+    lines.truncate(MAX_FILLED_LINES);
+
+    if total_weight == 0 || lines.is_empty() {
+        cancel(&mut ctx.accounts.round);
+        msg!("round {} cancelled: no side cleared the floor", round_id);
         return Ok(());
     }
 
@@ -112,13 +141,28 @@ pub fn execute_winning_bet(ctx: Context<ExecuteWinningBet>) -> Result<()> {
     }
 
     if stake == 0 {
-        let round = &mut ctx.accounts.round;
-        round.status = RoundStatus::Cancelled;
-        round.winning_index = crate::constants::NO_WINNER;
-        round.stake_lamports = 0;
+        cancel(&mut ctx.accounts.round);
         msg!("round {} cancelled with zero stake", round_id);
         return Ok(());
     }
+
+    // Proportional split; rounding dust goes to the strongest line.
+    let line_votes: u128 = lines.iter().map(|line| line.votes as u128).sum();
+    let mut book = [BookLine::default(); 3];
+    let mut assigned: u64 = 0;
+    for (slot, line) in lines.iter().enumerate() {
+        let share = (stake as u128)
+            .checked_mul(line.votes as u128)
+            .ok_or(DaoError::ArithmeticOverflow)?
+            / line_votes;
+        let share = u64::try_from(share).map_err(|_| DaoError::ArithmeticOverflow)?;
+        book[slot] = BookLine { proposal_index: line.index, stake_lamports: share };
+        assigned = assigned.checked_add(share).ok_or(DaoError::ArithmeticOverflow)?;
+    }
+    book[0].stake_lamports = book[0]
+        .stake_lamports
+        .checked_add(stake - assigned)
+        .ok_or(DaoError::ArithmeticOverflow)?;
 
     let treasury_ai = ctx.accounts.treasury.to_account_info();
     let dest_ai = ctx.accounts.bridge_destination.to_account_info();
@@ -140,11 +184,19 @@ pub fn execute_winning_bet(ctx: Context<ExecuteWinningBet>) -> Result<()> {
     ctx.accounts.treasury.fee_cursor = liquid_after;
 
     let round = &mut ctx.accounts.round;
-    round.winning_index = winner.unwrap();
+    round.book = book;
+    round.book_len = lines.len() as u8;
     round.stake_lamports = stake;
     round.status = RoundStatus::Executed;
-    msg!("round {} winner {} stake {}", round_id, winner.unwrap(), stake);
+    msg!("round {} funded {} lines with {} lamports", round_id, lines.len(), stake);
     Ok(())
+}
+
+fn cancel(round: &mut Round) {
+    round.status = RoundStatus::Cancelled;
+    round.book = [BookLine::default(); 3];
+    round.book_len = 0;
+    round.stake_lamports = 0;
 }
 
 #[derive(Accounts)]
@@ -169,31 +221,34 @@ pub struct DistributeWinnings<'info> {
     pub usdc_mint: Account<'info, Mint>,
 }
 
+/// Record what came back for an executed round. `payout_usdc` must already sit
+/// in the dividend vault on top of every earlier round's unclaimed payout.
+/// Rounds may settle in any order, so the next day can open while this one
+/// waits for its games.
 pub fn distribute_winnings(
     ctx: Context<DistributeWinnings>,
-    won: bool,
+    payout_usdc: u64,
     distribution_root: [u8; 32],
 ) -> Result<()> {
     let round = &mut ctx.accounts.round;
-    require!(round.id == ctx.accounts.treasury.current_round, DaoError::NotExecuted);
     require!(round.status == RoundStatus::Executed, DaoError::NotExecuted);
     require!(
         ctx.accounts.usdc_mint.key() == ctx.accounts.treasury.usdc_mint,
         DaoError::BadTokenAccount
     );
 
-    if won {
+    if payout_usdc > 0 {
         let balance = ctx.accounts.dividend_vault.amount;
         let accounted = ctx.accounts.treasury.accounted_dividend_usdc;
-        require!(balance > accounted, DaoError::ZeroPayout);
-        let delta = balance
-            .checked_sub(accounted)
-            .ok_or(DaoError::ArithmeticOverflow)?;
+        let unaccounted = balance.saturating_sub(accounted);
+        require!(payout_usdc <= unaccounted, DaoError::ZeroPayout);
         require!(distribution_root != [0u8; 32], DaoError::InvalidProof);
-        round.payout_usdc = delta;
+        round.payout_usdc = payout_usdc;
         round.distribution_root = distribution_root;
         round.status = RoundStatus::SettledWin;
-        ctx.accounts.treasury.accounted_dividend_usdc = balance;
+        ctx.accounts.treasury.accounted_dividend_usdc = accounted
+            .checked_add(payout_usdc)
+            .ok_or(DaoError::ArithmeticOverflow)?;
     } else {
         round.payout_usdc = 0;
         round.distribution_root = [0u8; 32];
@@ -207,9 +262,10 @@ pub fn distribute_winnings(
 pub struct ClaimYield<'info> {
     #[account(mut)]
     pub claimant: Signer<'info>,
-    #[account(seeds = [b"treasury"], bump = treasury.bump)]
+    #[account(mut, seeds = [b"treasury"], bump = treasury.bump)]
     pub treasury: Account<'info, Treasury>,
     #[account(
+        mut,
         seeds = [b"round", round_id.to_le_bytes().as_ref()],
         bump = round.bump
     )]
@@ -249,10 +305,16 @@ pub fn claim_yield(
     amount: u64,
     proof: Vec<[u8; 32]>,
 ) -> Result<()> {
-    let round = &ctx.accounts.round;
+    let round = &mut ctx.accounts.round;
     require!(round.id == round_id, DaoError::NotSettledWin);
     require!(round.status == RoundStatus::SettledWin, DaoError::NotSettledWin);
     require!(amount > 0, DaoError::ZeroPayout);
+    // A bad distribution root can never pay out more than the round brought in.
+    round.claimed_usdc = round
+        .claimed_usdc
+        .checked_add(amount)
+        .ok_or(DaoError::ArithmeticOverflow)?;
+    require!(round.claimed_usdc <= round.payout_usdc, DaoError::ZeroPayout);
     require!(
         ctx.accounts.usdc_mint.key() == ctx.accounts.treasury.usdc_mint,
         DaoError::BadTokenAccount
@@ -278,8 +340,14 @@ pub fn claim_yield(
         amount,
     )?;
 
+    let treasury = &mut ctx.accounts.treasury;
+    treasury.accounted_dividend_usdc = treasury
+        .accounted_dividend_usdc
+        .checked_sub(amount)
+        .ok_or(DaoError::ArithmeticOverflow)?;
+
     let record = &mut ctx.accounts.claim_record;
-    record.round = round.id;
+    record.round = round_id;
     record.claimant = claimant;
     record.amount = amount;
     record.bump = ctx.bumps.claim_record;

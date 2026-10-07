@@ -1,0 +1,414 @@
+/**
+ * End-to-end API and lifecycle tests against a real Postgres database.
+ * Set TEST_DATABASE_URL (a throwaway database; tables are truncated) to run.
+ * Network calls to Gamma and CoinGecko are stubbed.
+ */
+import assert from "node:assert/strict";
+import { after, before, beforeEach, describe, it } from "node:test";
+import { ed25519 } from "@noble/curves/ed25519";
+import { Keypair, PublicKey } from "@solana/web3.js";
+import { RANDOM_SAMPLES, ballotMessage, nameMessage, sampleCommit, sampleTimes } from "@dao-bet/shared";
+
+const url = process.env.TEST_DATABASE_URL;
+// These tests truncate every table, so only ever point them at a database named for testing.
+const skip = !url
+  ? "TEST_DATABASE_URL is not set"
+  : !/test/i.test(new URL(url).pathname)
+    ? "TEST_DATABASE_URL must name a test database (its name has to contain \"test\")"
+    : false;
+if (url) process.env.DATABASE_URL = url;
+
+type App = { request: (path: string, init?: RequestInit) => Response | Promise<Response> };
+
+const HOUR = 3_600_000;
+const A = "test:aaaaaaaa-0000-4000-8000-000000000001";
+const B = "test:bbbbbbbb-0000-4000-8000-000000000002";
+const C = "test:cccccccc-0000-4000-8000-000000000003";
+const cid = (n: number) => n.toString(16).padStart(64, "0");
+
+/** Resolved markets the stubbed Gamma will report, keyed by bare condition id. */
+const resolved = new Map<string, [string, string]>();
+
+describe("api", { skip, concurrency: false }, () => {
+  let app: App;
+  let prisma: typeof import("../src/db").prisma;
+  let tick: typeof import("../src/jobs/tick").tick;
+  let invalidateScoreboard: () => void;
+  const realFetch = globalThis.fetch;
+
+  let caller = 0;
+  /** Each call looks like a different client so the address backstop never trips by accident. */
+  const call = async (path: string, body?: unknown, ip = `10.0.${caller >> 8}.${(caller += 1) & 255}`) => {
+    const response = await app.request(
+      path,
+      body === undefined
+        ? { headers: { "x-forwarded-for": ip } }
+        : { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json", "x-forwarded-for": ip } },
+    );
+    return { status: response.status, json: (await response.json()) as any };
+  };
+
+  before(async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const target = new URL(String(input));
+      if (target.hostname === "api.coingecko.com") return Response.json({ solana: { usd: 100 } });
+      if (target.pathname === "/sports") return Response.json([]);
+      if (target.pathname === "/teams") return Response.json([]);
+      if (target.pathname === "/markets") {
+        const ids = target.searchParams.getAll("condition_ids").map((id) => id.replace(/^0x/, ""));
+        return Response.json(
+          ids.flatMap((id) => {
+            const prices = resolved.get(id);
+            return prices ? [{ conditionId: `0x${id}`, closed: true, outcomePrices: JSON.stringify(prices) }] : [];
+          }),
+        );
+      }
+      throw new Error(`unexpected fetch ${target}`);
+    }) as typeof fetch;
+    ({ prisma } = await import("../src/db"));
+    ({ tick } = await import("../src/jobs/tick"));
+    const api = await import("../src/api");
+    app = api.createApp();
+    invalidateScoreboard = api.invalidateScoreboard;
+  });
+
+  after(async () => {
+    globalThis.fetch = realFetch;
+    await prisma.$disconnect();
+  });
+
+  beforeEach(async () => {
+    resolved.clear();
+    await prisma.$executeRawUnsafe('TRUNCATE "Round", "Voter" RESTART IDENTITY CASCADE');
+    invalidateScoreboard();
+  });
+
+  /** An open round with `games` two-sided games that kick off an hour after the close. */
+  async function seedRound(id: number, games: number, endTs = new Date(Date.now() + HOUR)) {
+    await prisma.round.create({
+      data: {
+        id,
+        status: "open",
+        startTs: new Date(Date.now() - 24 * HOUR),
+        endTs,
+        treasuryLamports: "18400000000",
+        dailyFeeLamports: "1000000000",
+        proposals: {
+          create: Array.from({ length: games * 2 }, (_, index) => ({
+            index,
+            game: index >> 1,
+            sport: "nfl" as const,
+            league: "nfl",
+            leagueName: "NFL",
+            eventSlug: `game-${id}-${index >> 1}`,
+            title: `Home ${index >> 1} vs. Away ${index >> 1}`,
+            conditionId: cid(id * 100 + (index >> 1)),
+            outcomeIndex: index & 1,
+            tokenId: `tok-${index}`,
+            team: `Team${index}`,
+            teamAbbr: `T${index}`,
+            opponent: `Team${index ^ 1}`,
+            gameStart: new Date(endTs.getTime() + HOUR),
+            price: index & 1 ? 0.6 : 0.4,
+            polymarketUrl: "https://polymarket.com",
+          })),
+        },
+      },
+    });
+  }
+
+  it("validates ballots", async () => {
+    await seedRound(1, 3);
+    const bad = [
+      [{ voter: "nope", allocations: { 0: 100 } }, 400],
+      [{ voter: A, allocations: { 0: 60, 2: 30 } }, 400],
+      [{ voter: A, allocations: { 0: 50, 1: 50 } }, 400],
+      [{ voter: A, allocations: { 0: 50.5, 2: 49.5 } }, 400],
+      [{ voter: A, allocations: { 0: 150, 2: -50 } }, 400],
+      [{ voter: A, allocations: { 99: 100 } }, 400],
+      [{ voter: A, allocations: "lots" }, 400],
+      [null, 400],
+    ] as const;
+    for (const [body, status] of bad) {
+      assert.equal((await call("/ballot", body)).status, status, JSON.stringify(body));
+    }
+    assert.equal((await call("/ballot", { voter: A, allocations: { 0: 60, 3: 40, 4: 0 } })).status, 200);
+  });
+
+  it("averages the crowd, replaces a revote, and keeps ballots private", async () => {
+    await seedRound(1, 3);
+    await call("/ballot", { voter: A, allocations: { 0: 100 } });
+    await call("/ballot", { voter: A, allocations: { 0: 60, 2: 40 } });
+    const view = (await call("/ballot", { voter: B, allocations: { 1: 50, 2: 50 } })).json;
+    assert.equal(view.voters, 2);
+    assert.deepEqual(
+      view.proposals.map((proposal: { crowd: number }) => proposal.crowd),
+      [30, 25, 45, 0, 0, 0],
+    );
+    const ballot = (await call(`/ballot?voter=${A}`)).json;
+    assert.deepEqual(ballot.allocations, { "0": 60, "2": 40 });
+    assert.equal((await call(`/ballot?voter=${C}`)).json.savedAt, null);
+    const board = JSON.stringify((await call(`/leaderboard?voter=${A}`)).json);
+    assert.ok(!board.includes("aaaaaaaa"), "leaderboard must not leak voter ids");
+  });
+
+  it("refuses ballots once the form has closed", async () => {
+    await seedRound(1, 2, new Date(Date.now() - 1000));
+    assert.equal((await call("/ballot", { voter: A, allocations: { 0: 100 } })).status, 409);
+  });
+
+  it("runs a whole day: close, book, real results, settlement, leaderboard", async () => {
+    await seedRound(1, 3);
+    await call("/ballot", { voter: A, allocations: { 0: 50, 2: 30, 4: 20 } });
+    await call("/ballot", { voter: B, allocations: { 0: 40, 3: 60 } });
+    await call("/ballot", { voter: C, allocations: { 1: 10, 2: 90 } });
+    // Crowd: 0 → 30, 1 → 3.33, 2 → 40, 3 → 20, 4 → 6.67. Game 1 goes to side 2.
+    await prisma.round.update({ where: { id: 1 }, data: { endTs: new Date(Date.now() - 1000) } });
+    await tick();
+    assert.equal((await call("/rounds/1")).json.status, "executed");
+
+    // A day later the games are over and Polymarket has resolved them.
+    await prisma.proposal.updateMany({ where: { roundId: 1 }, data: { gameStart: new Date(Date.now() - 24 * HOUR) } });
+    resolved.set(cid(100), ["1", "0"]); // side 0 wins
+    resolved.set(cid(101), ["1", "0"]); // side 2 wins
+    resolved.set(cid(102), ["0.5", "0.5"]); // push
+    await tick();
+
+    const round = (await call("/rounds/1")).json;
+    assert.equal(round.status, "settled");
+    assert.equal(round.solUsd, 100);
+    assert.deepEqual(round.bets.map((bet: { index: number }) => bet.index), [2, 0]);
+    assert.deepEqual(round.bets.map((bet: { status: string }) => bet.status), ["won", "won"]);
+    const stakes = round.bets.map((bet: { stakeLamports: string }) => BigInt(bet.stakeLamports));
+    assert.equal(stakes[0] + stakes[1], 1_000_000_000n);
+    // $100 staked at 40¢: every line wins 2.5x.
+    assert.equal(round.stakeUsdc, "100000000");
+    const stakeSum = round.bets.reduce((sum: bigint, bet: { stakeUsdc: string }) => sum + BigInt(bet.stakeUsdc), 0n);
+    assert.equal(stakeSum, 100_000_000n);
+    // Each line's payout truncates to whole base units.
+    assert.ok(250_000_000n - BigInt(round.payoutUsdc) <= 2n, round.payoutUsdc);
+    assert.deepEqual(round.proposals.map((proposal: { result: string }) => proposal.result), ["won", "lost", "won", "lost", "void", "void"]);
+
+    const { rows } = (await call(`/leaderboard?voter=${C}`)).json;
+    assert.deepEqual(
+      rows.map((row: { score: number; isYou: boolean }) => [row.score, row.isYou]),
+      // A: 50 and 30 points on 40¢ winners (+75, +45), 20 on a push. B: +60 then -60. C: -10 then +135.
+      [[125, true], [120, false], [0, false]],
+    );
+    const me = (await call(`/me?voter=${A}`)).json;
+    assert.equal(me.rank, 2);
+    assert.equal(me.rounds[0].score, 120);
+
+    const stats = (await call("/stats")).json;
+    assert.deepEqual([stats.rounds, stats.linesWon, stats.linesLost, stats.pickers], [1, 2, 0, 3]);
+  });
+
+  it("leaves games that already started out of a late close", async () => {
+    await seedRound(1, 2);
+    await call("/ballot", { voter: A, allocations: { 0: 60, 2: 40 } });
+    // The keeper was down: the close passed and game 0 kicked off before anyone booked it.
+    await prisma.round.update({ where: { id: 1 }, data: { endTs: new Date(Date.now() - 2 * HOUR) } });
+    await prisma.proposal.updateMany({ where: { roundId: 1, game: 0 }, data: { gameStart: new Date(Date.now() - HOUR) } });
+    await tick();
+    const round = (await call("/rounds/1")).json;
+    assert.equal(round.status, "executed");
+    assert.deepEqual(round.bets.map((bet: { index: number }) => bet.index), [2]);
+  });
+
+  it("limits request size and write rate", async () => {
+    await seedRound(1, 2);
+    assert.equal((await call("/voter/name", JSON.stringify({ voter: A, name: "x".repeat(10_000) }))).status, 413);
+    // The tight limit follows the voter, even when every request arrives from the same proxy address.
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 32; attempt += 1) {
+      statuses.push((await call("/voter/name", { voter: "test:5ba11ed0-0000-4000-8000-00000000000f", name: "Spam" }, "127.0.0.1")).status);
+    }
+    assert.equal(statuses.filter((status) => status === 200).length, 30);
+    assert.equal(statuses.at(-1), 429);
+    // Someone else behind the same proxy is unaffected.
+    assert.equal((await call("/voter/name", { voter: B, name: "Fresh" }, "127.0.0.1")).status, 200);
+  });
+
+  it("cancels a day where nothing clears the floor", async () => {
+    await seedRound(1, 2, new Date(Date.now() - 1000));
+    await tick();
+    assert.equal((await call("/rounds/1")).json.status, "cancelled");
+  });
+
+  it("renames a voter and rejects bad names", async () => {
+    assert.equal((await call("/voter/name", { voter: A, name: "Night Owl" })).json.name, "Night Owl");
+    assert.equal((await call("/voter/name", { voter: A, name: "<b>" })).status, 400);
+    assert.equal((await call(`/ballot?voter=${A}`)).json.name, "Night Owl");
+  });
+
+  describe("signed wallet cards", () => {
+    const whale = Keypair.generate();
+    const minnow = Keypair.generate();
+    const outsider = Keypair.generate();
+    const sign = (keypair: Keypair, text: string) =>
+      Buffer.from(ed25519.sign(new TextEncoder().encode(text), keypair.secretKey.slice(0, 32))).toString("base64");
+    const card = (keypair: Keypair, allocations: Record<string, number>, signedAt = new Date().toISOString(), roundId = 1) => ({
+      voter: keypair.publicKey.toBase58(),
+      allocations,
+      signedAt,
+      signature: sign(keypair, ballotMessage({ roundId, allocations, signedAt })),
+    });
+
+    async function seedSnapshot() {
+      await seedRound(1, 2);
+      await prisma.holderSnapshot.createMany({
+        data: [
+          { roundId: 1, wallet: whale.publicKey.toBase58(), amount: "300" },
+          { roundId: 1, wallet: minnow.publicKey.toBase58(), amount: "100" },
+        ],
+      });
+    }
+
+    it("accepts only a fresh, matching signature from a snapshot holder", async () => {
+      await seedSnapshot();
+      const good = card(whale, { "0": 100 });
+      assert.equal((await call("/ballot", { ...good, signature: undefined })).status, 401);
+      assert.equal((await call("/ballot", { ...good, allocations: { "1": 100 } })).status, 401, "signature over other picks");
+      assert.equal((await call("/ballot", { ...good, signature: sign(minnow, "anything") })).status, 401, "someone else's key");
+      const stale = new Date(Date.now() - 11 * 60_000).toISOString();
+      assert.equal((await call("/ballot", card(whale, { "0": 100 }, stale))).status, 401, "too old");
+      assert.equal((await call("/ballot", card(outsider, { "0": 100 }))).status, 403, "not in the snapshot");
+      assert.equal((await call("/ballot", card(whale, { "0": 100 }, undefined, 2))).status, 401, "signed for another round");
+      assert.equal((await call("/ballot", good)).status, 200);
+    });
+
+    it("never lets an older signature overwrite a newer card", async () => {
+      await seedSnapshot();
+      const older = card(whale, { "0": 100 }, new Date(Date.now() - 60_000).toISOString());
+      const newer = card(whale, { "2": 100 });
+      assert.equal((await call("/ballot", newer)).status, 200);
+      assert.equal((await call("/ballot", older)).status, 409);
+      assert.deepEqual((await call(`/ballot?voter=${whale.publicKey.toBase58()}`)).json.allocations, { "2": 100 });
+    });
+
+    it("weighs each card by snapshot balance and publishes every card after the lock", async () => {
+      await seedSnapshot();
+      await call("/ballot", card(whale, { "0": 100 }));
+      const view = (await call("/ballot", card(minnow, { "1": 50, "2": 50 }))).json;
+      // 300 on side 0, 100 split across sides 1 and 2: the whale's side holds 75% of the weight.
+      assert.deepEqual(view.proposals.map((proposal: { crowd: number }) => proposal.crowd), [75, 12.5, 12.5, 0]);
+      assert.equal(view.crowdWeight, 400);
+      assert.equal((await call(`/ballot?voter=${minnow.publicKey.toBase58()}`)).json.weight, "100");
+
+      assert.equal((await call("/rounds/1/cards")).status, 409, "cards stay unpublished while the form is open");
+      await prisma.round.update({ where: { id: 1 }, data: { status: "executed" } });
+      const { cards } = (await call("/rounds/1/cards")).json;
+      assert.equal(cards.length, 2);
+      for (const entry of cards) {
+        const ok = ed25519.verify(Buffer.from(entry.signature, "base64"), new TextEncoder().encode(entry.message), new PublicKey(entry.voter).toBytes());
+        assert.ok(ok, "every published card verifies against its wallet");
+      }
+    });
+
+    it("only lets a wallet rename itself", async () => {
+      const wallet = whale.publicKey.toBase58();
+      assert.equal((await call("/voter/name", { voter: wallet, name: "Big Fish" })).status, 401);
+      const signedAt = new Date().toISOString();
+      const signed = { voter: wallet, name: "Big Fish", signedAt, signature: sign(whale, nameMessage({ name: "Big Fish", signedAt })) };
+      assert.equal((await call("/voter/name", signed)).status, 200);
+      assert.equal((await call("/voter/name", { ...signed, name: "Other Name" })).status, 401);
+    });
+
+    it("pays 90% to holders and the sharp pot to the picker who called it", async () => {
+      await seedSnapshot();
+      await call("/ballot", card(minnow, { "0": 100 }));
+      await prisma.round.update({ where: { id: 1 }, data: { endTs: new Date(Date.now() - 1000) } });
+      await tick();
+      await prisma.proposal.updateMany({ where: { roundId: 1 }, data: { gameStart: new Date(Date.now() - 24 * HOUR) } });
+      resolved.set(cid(100), ["1", "0"]);
+      resolved.set(cid(101), ["1", "0"]);
+      await tick();
+      const round = await prisma.round.findUniqueOrThrow({ where: { id: 1 } });
+      assert.equal(round.status, "settled");
+      const payout = BigInt(round.payoutUsdc);
+      const whaleClaim = BigInt((await call(`/claim?wallet=${whale.publicKey.toBase58()}`)).json.claimableUsdc);
+      const minnowClaim = BigInt((await call(`/claim?wallet=${minnow.publicKey.toBase58()}`)).json.claimableUsdc);
+      assert.equal(whaleClaim + minnowClaim, payout);
+      // Whale: 75% of the holders' 90%. Minnow: 25% of 90%, plus the whole 10% sharp pot.
+      assert.ok(whaleClaim - (payout * 675n) / 1000n <= 1n && (payout * 675n) / 1000n - whaleClaim <= 1n, String(whaleClaim));
+      assert.ok(minnowClaim - (payout * 325n) / 1000n <= 1n && (payout * 325n) / 1000n - minnowClaim <= 1n, String(minnowClaim));
+    });
+  });
+
+  describe("balance checks", () => {
+    const holder = Keypair.generate();
+    const flipper = Keypair.generate();
+    const latecomer = Keypair.generate();
+    const sign = (keypair: Keypair, text: string) =>
+      Buffer.from(ed25519.sign(new TextEncoder().encode(text), keypair.secretKey.slice(0, 32))).toString("base64");
+    const file = (keypair: Keypair, allocations: Record<string, number>) => {
+      const signedAt = new Date().toISOString();
+      return call("/ballot", {
+        voter: keypair.publicKey.toBase58(),
+        allocations,
+        signedAt,
+        signature: sign(keypair, ballotMessage({ roundId: 1, allocations, signedAt })),
+      });
+    };
+    const balances = (entries: [Keypair, bigint][]) => async () => new Map(entries.map(([keypair, amount]) => [keypair.publicKey.toBase58(), amount]));
+
+    it("weighs each wallet by its lowest balance of the day, and reveals the schedule only after the lock", async () => {
+      const holders = await import("../src/holders");
+      await seedRound(1, 2);
+      await holders.openHolderSnapshot(1, await balances([[holder, 300n], [flipper, 1_000n]])());
+
+      const opened = (await call("/rounds/current")).json;
+      assert.match(opened.sampleCommit, /^[0-9a-f]{64}$/);
+      const hidden = (await call("/rounds/1/snapshot")).json;
+      assert.equal(hidden.seed, null, "the seed stays secret while the form is open");
+      assert.equal(hidden.times, null);
+      assert.equal(hidden.holders, null);
+
+      // Bought after the opening check: can't pick today.
+      assert.equal((await file(latecomer, { "0": 100 })).status, 403);
+      assert.equal((await file(holder, { "0": 100 })).status, 200);
+      assert.equal((await file(flipper, { "2": 100 })).status, 200);
+      assert.equal((await call("/rounds/current")).json.crowdWeight, 1_300);
+
+      // Nothing is due before the first random check.
+      const round = await prisma.round.findUniqueOrThrow({ where: { id: 1 } });
+      assert.equal(await holders.takeDueChecks(1, balances([[holder, 300n]]), round.startTs.getTime()), 0);
+
+      // The flipper dumps after filing; the first random check sees it and their card stops counting.
+      const first = sampleTimes(round.sampleSeed, round.startTs.getTime(), round.endTs.getTime())[0];
+      assert.equal(await holders.takeDueChecks(1, balances([[holder, 300n], [flipper, 0n]]), first), 1);
+      const view = (await call("/rounds/current")).json;
+      assert.equal(view.crowdWeight, 300);
+      assert.deepEqual(view.proposals.map((proposal: { crowd: number }) => proposal.crowd), [100, 0, 0, 0]);
+      // Buying back in later doesn't restore the weight.
+      assert.equal(await holders.takeDueChecks(1, balances([[holder, 300n], [flipper, 5_000n]]), round.endTs.getTime()), RANDOM_SAMPLES - 1);
+      assert.equal((await file(flipper, { "2": 100 })).status, 403);
+
+      // The holder trims at the close: their weight is that trimmed balance.
+      assert.equal(await holders.takeClosingCheck(1, balances([[holder, 120n], [flipper, 5_000n]])), true);
+      assert.equal(await holders.takeClosingCheck(1, balances([[holder, 0n]])), false, "the closing check runs once");
+
+      await prisma.round.update({ where: { id: 1 }, data: { status: "executed" } });
+      const audit = (await call("/rounds/1/snapshot")).json;
+      assert.equal(sampleCommit(audit.seed), opened.sampleCommit, "the revealed seed matches the opening commitment");
+      assert.deepEqual(
+        audit.times,
+        sampleTimes(audit.seed, round.startTs.getTime(), round.endTs.getTime()).map((time) => new Date(time).toISOString()),
+      );
+      assert.equal(audit.checksTaken, audit.checksTotal);
+      const weights = Object.fromEntries(audit.holders.map((entry: { wallet: string; weight: string }) => [entry.wallet, entry.weight]));
+      assert.equal(weights[holder.publicKey.toBase58()], "120");
+      assert.equal(weights[flipper.publicKey.toBase58()], "0");
+    });
+
+    it("pays out by the day's lowest balance, so a flipper collects nothing", async () => {
+      const holders = await import("../src/holders");
+      const { roundDistribution } = await import("../src/payouts");
+      await seedRound(1, 2);
+      await holders.openHolderSnapshot(1, await balances([[holder, 300n], [flipper, 700n]])());
+      await holders.takeClosingCheck(1, balances([[holder, 300n], [flipper, 0n]]));
+      const tree = await roundDistribution(1, 1_000n);
+      assert.deepEqual(tree?.entries.map((entry) => [entry.wallet, entry.share]), [[holder.publicKey.toBase58(), 1_000n]]);
+    });
+  });
+});

@@ -1,0 +1,218 @@
+[
+ {
+  "conditionId": "0xce4511220e56fb37c7e3f64f7b55c0a1e05646475f2c9bfe9f518f28acf20f30",
+  "question": "Will Leeds United FC win on 2026-10-10?",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "outcomePrices": "[\"0.105\", \"0.895\"]",
+  "clobTokenIds": "[\"83350547347858331823421664276741109284078554503234696980846122601497439900928\", \"52728805072289319153728843007277351534012972248695187944017992734572818854490\"]",
+  "negRisk": true,
+  "gameStartTime": "2026-10-10 11:30:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 9198.836648,
+  "events": [
+   {
+    "slug": "epl-ars-lee-2026-10-10",
+    "title": "Arsenal FC vs. Leeds United FC",
+    "volume": 25915.96998899999,
+    "volume24hr": 6797.603093999997
+   }
+  ],
+  "liquidityNum": 219202.2664,
+  "spread": 0.01,
+  "volume24hr": 2046.641389
+ },
+ {
+  "conditionId": "0x9f1a28479d9a01e771994b2aa667e574140e26f2720030fae2ce8f9019fc8f6f",
+  "question": "Will Arsenal FC win on 2026-10-10?",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "outcomePrices": "[\"0.705\", \"0.295\"]",
+  "clobTokenIds": "[\"15328071393183042384698581273750652653989425198085030465882744379857544320805\", \"104133566882229246943424269281141570450716676763846455559686412072017228592509\"]",
+  "negRisk": true,
+  "gameStartTime": "2026-10-10 11:30:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 16036.08559699999,
+  "events": [
+   {
+    "slug": "epl-ars-lee-2026-10-10",
+    "title": "Arsenal FC vs. Leeds United FC",
+    "volume": 25915.96998899999,
+    "volume24hr": 6797.603093999997
+   }
+  ],
+  "liquidityNum": 223642.6682,
+  "spread": 0.01,
+  "volume24hr": 4679.767226999997
+ },
+ {
+  "conditionId": "0x42e69c6f5838c420246a5c060f4c6b08dccc01e2b9bd9fe870a7d55ec5ddda89",
+  "question": "Will Arsenal FC vs. Leeds United FC end in a draw?",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "outcomePrices": "[\"0.185\", \"0.815\"]",
+  "clobTokenIds": "[\"6196370717086662832841180787177246932488709900309637433541484259167498549872\", \"92146113838165095697663025989481702516997850054366278048911191882115039436423\"]",
+  "negRisk": true,
+  "gameStartTime": "2026-10-10 11:30:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 681.047744,
+  "events": [
+   {
+    "slug": "epl-ars-lee-2026-10-10",
+    "title": "Arsenal FC vs. Leeds United FC",
+    "volume": 25915.96998899999,
+    "volume24hr": 6797.603093999997
+   }
+  ],
+  "liquidityNum": 108743.9103,
+  "spread": 0.01,
+  "volume24hr": 71.19447799999999
+ },
+ {
+  "conditionId": "0xe8b24aac1400d5d57d3657de489f705b0737c108aea5fe9b5a6e102c1c2fe5d8",
+  "question": "Will Brighton & Hove Albion FC win on 2026-10-10?",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "outcomePrices": "[\"0.415\", \"0.585\"]",
+  "clobTokenIds": "[\"106602773483130838615457230717651297299542875416075275642048562096049924413080\", \"81811361388898370236355657480695105245712839093426166643770361574473044351822\"]",
+  "negRisk": true,
+  "gameStartTime": "2026-10-10 14:00:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 210316.4700640002,
+  "events": [
+   {
+    "slug": "epl-sun-bri-2026-10-10",
+    "title": "Sunderland AFC vs. Brighton & Hove Albion FC",
+    "volume": 211812.4470730002,
+    "volume24hr": 4248.4166350000005
+   }
+  ],
+  "liquidityNum": 130725.5622,
+  "spread": 0.01,
+  "volume24hr": 3371.5317220000006
+ },
+ {
+  "conditionId": "0x1813eab9bd9c0ea6cc158ea5f6c10410f3b17162f5c7508db79173543bc6bb41",
+  "question": "Will Ipswich Town FC vs. Fulham FC end in a draw?",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "outcomePrices": "[\"0.265\", \"0.735\"]",
+  "clobTokenIds": "[\"104084949409248029445128196496139927952532864742296137916260100220359775327931\", \"73356934622060077400355107955142044478608709464598612548202808814919175798804\"]",
+  "negRisk": true,
+  "gameStartTime": "2026-10-10 14:00:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 120.81496200000001,
+  "events": [
+   {
+    "slug": "epl-ips-ful-2026-10-10",
+    "title": "Ipswich Town FC vs. Fulham FC",
+    "volume": 1316.721773,
+    "volume24hr": 208.590109
+   }
+  ],
+  "liquidityNum": 83915.9441,
+  "spread": 0.01,
+  "volume24hr": 60.02802800000001
+ },
+ {
+  "conditionId": "0xcf09f574a6ecfc815cc465206f26e07536ca0afff6b3401c53433f1d01f6d76a",
+  "question": "Will Ipswich Town FC win on 2026-10-10?",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "outcomePrices": "[\"0.335\", \"0.665\"]",
+  "clobTokenIds": "[\"27824776804546721503173704752465110460370577979996934588590873286177632674325\", \"45650457411080317812166235732413696719475836734330760861321482115381722002936\"]",
+  "negRisk": true,
+  "gameStartTime": "2026-10-10 14:00:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 672.426675,
+  "events": [
+   {
+    "slug": "epl-ips-ful-2026-10-10",
+    "title": "Ipswich Town FC vs. Fulham FC",
+    "volume": 1316.721773,
+    "volume24hr": 208.590109
+   }
+  ],
+  "liquidityNum": 44346.3988,
+  "spread": 0.01,
+  "volume24hr": 35.29412
+ },
+ {
+  "conditionId": "0x4e1d5fdef233bb2cff9d5b8985ba307081fbaf8dcbb440b1384bd30a0c4efd72",
+  "question": "Will Sunderland AFC vs. Brighton & Hove Albion FC end in a draw?",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "outcomePrices": "[\"0.275\", \"0.725\"]",
+  "clobTokenIds": "[\"14501737798490379000295819378617219296606075354548627001059803744335562554806\", \"52808049854650750942711094489905066393956267734072238419763324137696247799391\"]",
+  "negRisk": true,
+  "gameStartTime": "2026-10-10 14:00:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 728.4007680000001,
+  "events": [
+   {
+    "slug": "epl-sun-bri-2026-10-10",
+    "title": "Sunderland AFC vs. Brighton & Hove Albion FC",
+    "volume": 211812.4470730002,
+    "volume24hr": 4248.4166350000005
+   }
+  ],
+  "liquidityNum": 71271.4779,
+  "spread": 0.01,
+  "volume24hr": 686.768104
+ },
+ {
+  "conditionId": "0x0e544efc2bb19b75bf8167cf8033ab40cf2f956a5630c7ff9f748ada36fef7bf",
+  "question": "Will Fulham FC win on 2026-10-10?",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "outcomePrices": "[\"0.395\", \"0.605\"]",
+  "clobTokenIds": "[\"43098640740916578352819586405300005120032481001668936995899320438460143881287\", \"75899605363729317268999355387249408824746353897298515610963758635095133963585\"]",
+  "negRisk": true,
+  "gameStartTime": "2026-10-10 14:00:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 523.4801359999999,
+  "events": [
+   {
+    "slug": "epl-ips-ful-2026-10-10",
+    "title": "Ipswich Town FC vs. Fulham FC",
+    "volume": 1316.721773,
+    "volume24hr": 208.590109
+   }
+  ],
+  "liquidityNum": 52111.2576,
+  "spread": 0.01,
+  "volume24hr": 113.267961
+ },
+ {
+  "conditionId": "0x2dbfcec0b51f7eb8058de6f15a0358607c18011c035dee554517b3d89fb32c9d",
+  "question": "Will Sunderland AFC win on 2026-10-10?",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "outcomePrices": "[\"0.315\", \"0.685\"]",
+  "clobTokenIds": "[\"111418785860185620859472476255903742542322696888115396530314435817341623914031\", \"40129453452709642285760486019769481341185588100648625452032607226488150875233\"]",
+  "negRisk": true,
+  "gameStartTime": "2026-10-10 14:00:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 767.576241,
+  "events": [
+   {
+    "slug": "epl-sun-bri-2026-10-10",
+    "title": "Sunderland AFC vs. Brighton & Hove Albion FC",
+    "volume": 211812.4470730002,
+    "volume24hr": 4248.4166350000005
+   }
+  ],
+  "liquidityNum": 62452.5425,
+  "spread": 0.01,
+  "volume24hr": 190.116809
+ }
+]

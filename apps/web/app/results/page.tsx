@@ -1,0 +1,103 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { LeaderRow, RoundView, StatsView } from "@dao-bet/shared";
+import { CountUp } from "../../components/CountUp";
+import { Icon } from "../../components/Icon";
+import { Leaderboard } from "../../components/Leaderboard";
+import { Figure, PageHeader } from "../../components/PageHeader";
+import { PnlChart, type PnlPoint } from "../../components/PnlChart";
+import { RoundCard } from "../../components/RoundCard";
+import { api } from "../../lib/api";
+import { money, shortDate, usdc } from "../../lib/format";
+import { useVoter } from "../../lib/voter";
+
+export default function ResultsPage() {
+  const [rounds, setRounds] = useState<RoundView[] | null>(null);
+  const [stats, setStats] = useState<StatsView | null>(null);
+  const [board, setBoard] = useState<{ rows: LeaderRow[]; you: LeaderRow | null }>({ rows: [], you: null });
+  const [error, setError] = useState("");
+  const { voter } = useVoter();
+
+  useEffect(() => {
+    Promise.all([api.rounds(30), api.stats()])
+      .then(([nextRounds, nextStats]) => {
+        setRounds(nextRounds);
+        setStats(nextStats);
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Results didn't load."));
+  }, []);
+
+  // The leaderboard marks your row, so it reloads when the wallet changes.
+  useEffect(() => {
+    api
+      .leaderboard(voter ?? "")
+      .then(setBoard)
+      .catch(() => undefined);
+  }, [voter]);
+
+  const staked = stats ? usdc(stats.stakedUsdc) : 0;
+  const paid = stats ? usdc(stats.paidUsdc) : 0;
+  const net = paid - staked;
+  const graded = stats ? stats.linesWon + stats.linesLost : 0;
+  const points: PnlPoint[] = [];
+  let running = 0;
+  for (const round of [...(rounds ?? [])].reverse()) {
+    if (round.status !== "settled") continue;
+    const day = usdc(round.payoutUsdc) - usdc(round.stakeUsdc);
+    running += day;
+    points.push({ label: `#${round.roundId} · ${shortDate(round.endTs)}`, net: day, total: running });
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 sm:px-6">
+      <PageHeader
+        title="Results"
+        figures={
+          graded > 0 ? (
+            <>
+              <Figure label="Net" value={<CountUp value={net} format={(value) => money(value, { sign: true, cents: false })} />} tone={net > 0 ? "volt" : net < 0 ? "loss" : undefined} />
+              <Figure label="Lines won" value={`${stats?.linesWon ?? 0}–${stats?.linesLost ?? 0}`} />
+              <Figure label="Paid back" value={<CountUp value={paid} format={(value) => money(value, { cents: false })} />} />
+            </>
+          ) : null
+        }
+      >
+        Every day the crowd bet, every line it backed, and who&apos;s calling it best.
+      </PageHeader>
+
+      {error ? <p className="panel mt-8 p-5 text-loss">{error}</p> : null}
+
+      {points.length > 1 ? (
+        <section className="panel mt-8 p-5">
+          <p className="eyebrow">Running total · staked {money(staked, { cents: false })}</p>
+          <PnlChart points={points} />
+        </section>
+      ) : null}
+
+      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+        <section className="space-y-5">
+          {rounds === null && !error ? (
+            [0, 1].map((key) => <div key={key} className="panel h-72 animate-pulse" />)
+          ) : rounds && rounds.length === 0 ? (
+            <div className="panel flex flex-col items-center px-6 py-16 text-center">
+              <h2 className="font-display text-4xl font-black uppercase">Day one is still open</h2>
+              <p className="mt-2 max-w-md text-mute">
+                Results show up here once the first slate locks and its games finish. Every pick you make now counts toward the leaderboard.
+              </p>
+              <Link href="/board" className="btn-volt mt-6">
+                Make picks <Icon name="arrow" className="h-4 w-4" />
+              </Link>
+            </div>
+          ) : (
+            rounds?.map((round) => <RoundCard key={round.roundId} round={round} />)
+          )}
+        </section>
+        <aside className="lg:sticky lg:top-24">
+          <Leaderboard rows={board.rows} you={board.you} />
+        </aside>
+      </div>
+    </div>
+  );
+}

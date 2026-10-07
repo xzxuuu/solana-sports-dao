@@ -54,30 +54,40 @@ pub mod dao_bet_engine {
         ctx: Context<CreateProposal>,
         condition_id: [u8; 32],
         outcome_index: u8,
+        game: u8,
     ) -> Result<()> {
-        instructions::round::create_proposal(ctx, condition_id, outcome_index)
+        instructions::round::create_proposal(ctx, condition_id, outcome_index, game)
     }
 
-    pub fn cast_vote(
-        ctx: Context<CastVote>,
+    pub fn cast_vote<'info>(
+        ctx: Context<'_, '_, 'info, 'info, CastVote<'info>>,
         round_id: u64,
-        proposal_index: u8,
+        percents: Vec<u8>,
         weight: u64,
         proof: Vec<[u8; 32]>,
     ) -> Result<()> {
-        instructions::vote::cast_vote(ctx, round_id, proposal_index, weight, proof)
+        instructions::vote::cast_vote(ctx, round_id, percents, weight, proof)
     }
 
-    pub fn execute_winning_bet(ctx: Context<ExecuteWinningBet>) -> Result<()> {
-        instructions::settle::execute_winning_bet(ctx)
+    pub fn record_tally<'info>(
+        ctx: Context<'_, '_, 'info, 'info, RecordTally<'info>>,
+        votes: Vec<u64>,
+        total_weight: u64,
+        cards_root: [u8; 32],
+    ) -> Result<()> {
+        instructions::tally::record_tally(ctx, votes, total_weight, cards_root)
+    }
+
+    pub fn execute_book(ctx: Context<ExecuteBook>) -> Result<()> {
+        instructions::settle::execute_book(ctx)
     }
 
     pub fn distribute_winnings(
         ctx: Context<DistributeWinnings>,
-        won: bool,
+        payout_usdc: u64,
         distribution_root: [u8; 32],
     ) -> Result<()> {
-        instructions::settle::distribute_winnings(ctx, won, distribution_root)
+        instructions::settle::distribute_winnings(ctx, payout_usdc, distribution_root)
     }
 
     pub fn claim_yield(

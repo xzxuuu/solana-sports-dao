@@ -1,18 +1,15 @@
 import { serve } from "@hono/node-server";
 import cron from "node-cron";
-import { config } from "./config";
+import { assertLiveConfig, config } from "./config";
 import { prisma } from "./db";
 import { createApp } from "./api";
-import { seedPaperBook } from "./seed";
 import { tick } from "./jobs/tick";
 
 async function main(): Promise<void> {
   if (!process.env.DATABASE_URL) {
     process.env.DATABASE_URL = config.databaseUrl;
   }
-  if (config.executionMode === "paper") {
-    await seedPaperBook();
-  }
+  if (config.executionMode === "live") assertLiveConfig();
   const app = createApp();
   serve({ fetch: app.fetch, port: config.port }, () => {
     console.log(`dao-bet backend listening on ${config.port} (${config.executionMode})`);

@@ -1,168 +1,433 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
-import { Sport } from "@prisma/client";
-import { buildMerkle, hashLeaf, isSportCategory, proRataShares, type ClaimView, type HistoryRow, type RoundView } from "@dao-bet/shared";
-import { PublicKey } from "@solana/web3.js";
+import type { Bet, Proposal, Round } from "@prisma/client";
+import { createHash } from "node:crypto";
+import {
+  cleanNickname,
+  nicknameFor,
+  pickScore,
+  type BallotView,
+  type ClaimView,
+  type LeaderRow,
+  type MeView,
+  type RoundView,
+  type StatsView,
+} from "@dao-bet/shared";
 import { prisma } from "./db";
+import { config } from "./config";
+import { isPracticeVoter, isVoterId, parseCard, recountCrowd, snapshotWeight, verifyCard, verifyName } from "./cards";
+import { isPubkey } from "./distribution";
+import { snapshotAudit } from "./holders";
+import { clientAddress, rateLimit, voterKey } from "./limits";
+import { roundDistribution } from "./payouts";
+import { solUsd } from "./prices";
 
-const proposalSelect = {
-  index: true,
-  sport: true,
-  conditionId: true,
-  question: true,
-  eventSlug: true,
-  matchup: true,
-  outcomeLabel: true,
-  outcomeIndex: true,
-  yesPrice: true,
-  noPrice: true,
-  votes: true,
-  polymarketUrl: true,
+type FullRound = Round & { proposals: Proposal[]; bets: Bet[] };
+
+const fullRound = {
+  proposals: { orderBy: { index: "asc" } },
+  bets: { orderBy: { stakeShare: "desc" } },
 } as const;
 
 export function createApp(): Hono {
   const app = new Hono();
   app.use("*", cors());
+  app.post("*", bodyLimit({ maxSize: 8 * 1024, onError: (c) => c.json({ error: "That request is too large." }, 413) }));
+  app.post("*", rateLimit({ windowMs: 60_000, max: 600, key: clientAddress }));
+  app.post("*", rateLimit({ windowMs: 60_000, max: 30, key: voterKey }));
+  app.onError((error, c) => {
+    console.error(error);
+    return c.json({ error: "Something went wrong on our side." }, 500);
+  });
 
-  app.get("/health", (c) => c.json({ ok: true }));
+  app.get("/health", (c) => c.json({ ok: true, mode: config.executionMode }));
 
   app.get("/rounds/current", async (c) => {
     const round = await prisma.round.findFirst({
       where: { status: "open" },
       orderBy: { id: "desc" },
-      include: { proposals: { orderBy: { index: "asc" }, select: proposalSelect } },
+      include: fullRound,
     });
-    if (!round) return c.json(null);
-    const view: RoundView = {
-      roundId: round.id,
-      status: round.status,
-      startTs: round.startTs.toISOString(),
-      endTs: round.endTs.toISOString(),
-      treasuryLamports: round.treasuryLamports,
-      dailyFeeLamports: round.dailyFeeLamports,
-      stakeLamports: round.stakeLamports,
-      proposals: round.proposals,
+    return c.json(round ? await toRoundView(round) : null);
+  });
+
+  app.get("/rounds", async (c) => {
+    const limit = Math.min(30, Math.max(1, Number(c.req.query("limit") ?? 14) || 14));
+    const rounds = await prisma.round.findMany({
+      where: { status: { not: "open" } },
+      orderBy: { id: "desc" },
+      take: limit,
+      include: fullRound,
+    });
+    const counts = await voterCounts(rounds.map((round) => round.id));
+    return c.json(await Promise.all(rounds.map((round) => toRoundView(round, counts.get(round.id) ?? { voters: 0, weight: 0 }))));
+  });
+
+  app.get("/rounds/:id", async (c) => {
+    const id = Number(c.req.param("id"));
+    if (!Number.isInteger(id)) return c.json({ error: "unknown round" }, 404);
+    const round = await prisma.round.findUnique({ where: { id }, include: fullRound });
+    return round ? c.json(await toRoundView(round)) : c.json({ error: "unknown round" }, 404);
+  });
+
+  app.get("/ballot", async (c) => {
+    const voter = c.req.query("voter") ?? "";
+    if (!isVoterId(voter)) return c.json({ error: "voter is required" }, 400);
+    const round = await prisma.round.findFirst({ where: { status: "open" }, orderBy: { id: "desc" } });
+    const [rows, card] = round
+      ? await Promise.all([
+          prisma.paperVote.findMany({ where: { roundId: round.id, voter } }),
+          prisma.card.findUnique({ where: { roundId_voter: { roundId: round.id, voter } } }),
+        ])
+      : [[], null];
+    const weight = isPracticeVoter(voter) || !round ? 1n : ((await snapshotWeight(round.id, voter)) ?? 0n);
+    const view: BallotView = {
+      voter,
+      name: await voterName(voter),
+      allocations: Object.fromEntries(rows.map((row) => [String(row.proposalIndex), row.percent])),
+      savedAt: card?.signedAt.toISOString() ?? (rows.length > 0 ? rows[0].createdAt.toISOString() : null),
+      weight: weight.toString(),
     };
     return c.json(view);
   });
 
-  app.get("/markets", async (c) => {
-    const sport = c.req.query("sport");
-    const markets = await prisma.market.findMany({
-      where: {
-        active: true,
-        ...(sport && isSportCategory(sport) ? { sport: sport as Sport } : {}),
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 40,
+  /**
+   * File a card. Wallets sign `ballotMessage` and weigh their snapshot balance;
+   * practice-season browsers (outside live mode) weigh 1 and need no signature.
+   */
+  app.post("/ballot", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as
+      | { voter?: unknown; allocations?: unknown; signedAt?: unknown; signature?: unknown }
+      | null;
+    const voter = typeof body?.voter === "string" ? body.voter : "";
+    if (!isVoterId(voter)) return c.json({ error: "voter is required" }, 400);
+    if (isPracticeVoter(voter) && config.executionMode === "live") {
+      return c.json({ error: "Connect a wallet to pick." }, 400);
+    }
+    const round = await prisma.round.findFirst({
+      where: { status: "open" },
+      orderBy: { id: "desc" },
+      include: { proposals: true },
     });
-    return c.json(markets);
+    if (!round || round.endTs.getTime() <= Date.now()) {
+      return c.json({ error: "Today's picks are closed. A new slate opens shortly." }, 409);
+    }
+
+    const lines = parseCard(body?.allocations, round.proposals);
+    if (typeof lines === "string") return c.json({ error: lines }, 400);
+
+    let weight = 1n;
+    let signed: { at: Date; message: string; signature: string } | null = null;
+    if (!isPracticeVoter(voter)) {
+      const verified = verifyCard(voter, round.id, lines, body?.signedAt, body?.signature);
+      if (typeof verified === "string") return c.json({ error: verified }, 401);
+      const held = await snapshotWeight(round.id, voter);
+      if (held === null) return c.json({ error: "Only wallets that have held since today's form opened can pick." }, 403);
+      weight = held;
+      signed = verified;
+    }
+
+    const outcome = await prisma.$transaction(async (tx) => {
+      // Serialize cards per round so the crowd average never reads a half-written card.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BigInt(round.id)})`;
+      // The close takes the same lock; re-check under it so a late card can't slip past the book.
+      const current = await tx.round.findUnique({ where: { id: round.id }, select: { status: true, endTs: true } });
+      if (current?.status !== "open" || current.endTs.getTime() <= Date.now()) return "closed" as const;
+      const existing = await tx.card.findUnique({ where: { roundId_voter: { roundId: round.id, voter } } });
+      // A replayed older signature must never overwrite a newer card.
+      if (signed && existing?.signedAt && existing.signedAt >= signed.at) return "stale" as const;
+      await tx.paperVote.deleteMany({ where: { roundId: round.id, voter } });
+      await tx.paperVote.createMany({
+        data: lines.map((line) => ({ roundId: round.id, voter, proposalIndex: line.index, percent: line.percent })),
+      });
+      const card = {
+        weight: weight.toString(),
+        message: signed?.message ?? null,
+        signature: signed?.signature ?? null,
+        signedAt: signed?.at ?? new Date(),
+      };
+      await tx.card.upsert({ where: { roundId_voter: { roundId: round.id, voter } }, create: { roundId: round.id, voter, ...card }, update: card });
+      await recountCrowd(tx, round.id, round.proposals);
+      await tx.voter.upsert({ where: { id: voter }, create: { id: voter, name: nicknameFor(voter) }, update: {} });
+      return "saved" as const;
+    });
+    if (outcome === "closed") return c.json({ error: "Today's picks are closed. A new slate opens shortly." }, 409);
+    if (outcome === "stale") return c.json({ error: "A newer card from this wallet is already saved." }, 409);
+
+    const refreshed = await prisma.round.findUnique({ where: { id: round.id }, include: fullRound });
+    return c.json(refreshed ? await toRoundView(refreshed) : null);
   });
 
-  app.get("/rounds/history", async (c) => {
-    const rounds = await prisma.round.findMany({
-      where: { status: { not: "open" } },
-      orderBy: { id: "desc" },
-      include: {
-        proposals: { orderBy: { index: "asc" }, select: proposalSelect },
-      },
+  /** The round's balance checks: commitment now, seed, times, and final weights once the form locks. */
+  app.get("/rounds/:id/snapshot", async (c) => {
+    const id = Number(c.req.param("id"));
+    const audit = Number.isInteger(id) ? await snapshotAudit(id) : null;
+    return audit ? c.json(audit) : c.json({ error: "unknown round" }, 404);
+  });
+
+  /** Every card filed for a closed round, with signatures, so anyone can recompute the tally. */
+  app.get("/rounds/:id/cards", async (c) => {
+    const id = Number(c.req.param("id"));
+    const round = Number.isInteger(id) ? await prisma.round.findUnique({ where: { id } }) : null;
+    if (!round) return c.json({ error: "unknown round" }, 404);
+    if (round.status === "open") return c.json({ error: "Cards are published once the form locks." }, 409);
+    const [cards, lines, names] = await Promise.all([
+      prisma.card.findMany({ where: { roundId: id }, orderBy: { voter: "asc" } }),
+      prisma.paperVote.findMany({ where: { roundId: id } }),
+      prisma.voter.findMany({ select: { id: true, name: true } }),
+    ]);
+    const nameOf = new Map(names.map((row) => [row.id, row.name]));
+    return c.json({
+      roundId: id,
+      cardsRoot: round.cardsRoot,
+      cards: cards.map((card) => ({
+        // Practice ids are bearer secrets, so only wallets are shown as-is.
+        voter: isPracticeVoter(card.voter) ? `practice:${createHash("sha256").update(card.voter).digest("hex").slice(0, 12)}` : card.voter,
+        name: nameOf.get(card.voter) ?? nicknameFor(card.voter),
+        weight: card.weight,
+        allocations: Object.fromEntries(lines.filter((line) => line.voter === card.voter).map((line) => [String(line.proposalIndex), line.percent])),
+        signedAt: card.signedAt.toISOString(),
+        message: card.message,
+        signature: card.signature,
+      })),
     });
-    const rows: HistoryRow[] = rounds.flatMap((round) => {
-      const winning =
-        round.winningIndex == null
-          ? round.proposals[0]
-          : round.proposals.find((proposal) => proposal.index === round.winningIndex);
-      if (!winning) return [];
-      const result =
-        round.status === "settled_win"
-          ? "win"
-          : round.status === "cancelled"
-            ? "cancelled"
-            : "loss";
-      return [
-        {
+  });
+
+  app.post("/voter/name", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { voter?: unknown; name?: unknown; signedAt?: unknown; signature?: unknown } | null;
+    const voter = typeof body?.voter === "string" ? body.voter : "";
+    if (!isVoterId(voter)) return c.json({ error: "voter is required" }, 400);
+    const name = cleanNickname(typeof body?.name === "string" ? body.name : "");
+    if (!name) return c.json({ error: "Use 2 to 24 letters, numbers, or spaces." }, 400);
+    // Wallet addresses are public, so renaming one takes that wallet's signature.
+    if (!isPracticeVoter(voter)) {
+      const at = verifyName(voter, name, body?.signedAt, body?.signature);
+      if (typeof at === "string") return c.json({ error: at }, 401);
+    }
+    await prisma.voter.upsert({ where: { id: voter }, create: { id: voter, name }, update: { name } });
+    invalidateScoreboard();
+    return c.json({ name });
+  });
+
+  app.get("/leaderboard", async (c) => {
+    const voter = c.req.query("voter") ?? "";
+    const rows = await scoreboard();
+    const ranked: LeaderRow[] = rows.map((row, position) => ({ ...row.view, rank: position + 1, isYou: row.voter === voter }));
+    return c.json({ rows: ranked.slice(0, 20), you: ranked.find((row) => row.isYou) ?? null });
+  });
+
+  app.get("/me", async (c) => {
+    const voter = c.req.query("voter") ?? "";
+    if (!isVoterId(voter)) return c.json({ error: "voter is required" }, 400);
+    const votes = await prisma.paperVote.findMany({ where: { voter }, orderBy: { roundId: "desc" } });
+    const roundIds = [...new Set(votes.map((vote) => vote.roundId))];
+    const rounds = await prisma.round.findMany({ where: { id: { in: roundIds } }, include: { proposals: true }, orderBy: { id: "desc" } });
+    const ranking = await scoreboard();
+    const position = ranking.findIndex((row) => row.voter === voter);
+    const view: MeView = {
+      name: await voterName(voter),
+      score: position >= 0 ? ranking[position].view.score : 0,
+      rank: position >= 0 ? position + 1 : null,
+      rounds: rounds.map((round) => {
+        const picks = votes
+          .filter((vote) => vote.roundId === round.id)
+          .flatMap((vote) => {
+            const proposal = round.proposals.find((item) => item.index === vote.proposalIndex);
+            if (!proposal) return [];
+            return [{ index: proposal.index, team: proposal.team, opponent: proposal.opponent, percent: vote.percent, result: proposal.result, price: proposal.price }];
+          })
+          .sort((a, b) => b.percent - a.percent);
+        const resolved = picks.filter((pick) => pick.result !== null);
+        return {
           roundId: round.id,
-          sport: winning.sport,
-          matchup: winning.matchup,
-          outcomeLabel: winning.outcomeLabel,
-          result,
-          stakeLamports: round.stakeLamports,
-          payoutUsdc: round.payoutUsdc,
-          polymarketUrl: winning.polymarketUrl,
-        },
-      ];
-    });
-    return c.json(rows);
+          endTs: round.endTs.toISOString(),
+          score: resolved.length === 0 ? null : round2(resolved.reduce((sum, pick) => sum + pickScore(pick.percent, pick.price, pick.result), 0)),
+          picks,
+        };
+      }),
+    };
+    return c.json(view);
+  });
+
+  app.get("/stats", async (c) => {
+    const [bets, rounds, pickers] = await Promise.all([
+      prisma.bet.findMany({ select: { status: true, stakeUsdc: true, payoutUsdc: true } }),
+      prisma.round.count({ where: { status: { in: ["executed", "settled"] } } }),
+      prisma.paperVote.findMany({ distinct: ["voter"], select: { voter: true } }),
+    ]);
+    const settled = bets.filter((bet) => bet.status !== "pending");
+    const view: StatsView = {
+      rounds,
+      linesWon: bets.filter((bet) => bet.status === "won").length,
+      linesLost: bets.filter((bet) => bet.status === "lost").length,
+      stakedUsdc: settled.reduce((sum, bet) => sum + BigInt(bet.stakeUsdc), 0n).toString(),
+      paidUsdc: settled.reduce((sum, bet) => sum + BigInt(bet.payoutUsdc), 0n).toString(),
+      pickers: pickers.length,
+    };
+    return c.json(view);
   });
 
   app.get("/claim", async (c) => {
-    const wallet = c.req.query("wallet") ?? null;
+    const raw = c.req.query("wallet");
+    const wallet = raw && isPubkey(raw) ? raw : null;
     const wins = await prisma.round.findMany({
-      where: { status: "settled_win" },
-      include: { holders: true },
+      where: { status: "settled", NOT: { payoutUsdc: "0" } },
+      orderBy: { id: "asc" },
     });
-    const total = wins.reduce((sum, round) => sum + BigInt(round.payoutUsdc), 0n);
     const claims: ClaimView["claims"] = [];
-    if (wallet && isPubkey(wallet)) {
-      for (const round of wins) {
-        const holders = round.holders.flatMap((holder) => {
-          if (!isPubkey(holder.wallet)) return [];
-          return [{ wallet: new PublicKey(holder.wallet).toBytes(), amount: BigInt(holder.amount) }];
-        });
-        const shares = proRataShares(holders, BigInt(round.payoutUsdc));
-        const leaves = shares.map((share) => hashLeaf(share.wallet, share.share));
-        if (leaves.length === 0) continue;
-        const tree = buildMerkle(leaves);
-        const index = holders.findIndex((holder) => new PublicKey(holder.wallet).toBase58() === wallet);
-        if (index < 0 || shares[index].share <= 0n) continue;
-        claims.push({
-          roundId: round.id,
-          amount: shares[index].share.toString(),
-          proof: tree.proofs[index].map((node) => Buffer.from(node).toString("hex")),
-        });
-      }
+    let distributed = 0n;
+    for (const round of wins) {
+      const tree = await roundDistribution(round.id, BigInt(round.payoutUsdc));
+      if (!tree) continue;
+      distributed += BigInt(round.payoutUsdc);
+      const mine = wallet ? tree.entries.find((entry) => entry.wallet === wallet) : undefined;
+      if (!mine || mine.share <= 0n) continue;
+      claims.push({
+        roundId: round.id,
+        amount: mine.share.toString(),
+        proof: mine.proof.map((node) => Buffer.from(node).toString("hex")),
+      });
     }
-    const claimable = claims.reduce((sum, claim) => sum + BigInt(claim.amount), 0n);
     const view: ClaimView = {
       wallet,
-      tokenBalance: null,
-      claimableUsdc: claimable.toString(),
-      totalDistributedUsdc: total.toString(),
+      claimableUsdc: claims.reduce((sum, claim) => sum + BigInt(claim.amount), 0n).toString(),
+      totalDistributedUsdc: distributed.toString(),
       claims,
     };
     return c.json(view);
   });
 
-  app.get("/proof", async (c) => {
-    const wallet = c.req.query("wallet");
-    const roundId = Number(c.req.query("roundId"));
-    if (!wallet || !isPubkey(wallet) || !Number.isInteger(roundId)) {
-      return c.json({ error: "wallet and roundId are required" }, 400);
-    }
-    const holders = await prisma.holderSnapshot.findMany({ where: { roundId } });
-    const parsed = holders.flatMap((holder) => {
-      if (!isPubkey(holder.wallet)) return [];
-      return [{ wallet: new PublicKey(holder.wallet), amount: BigInt(holder.amount) }];
-    });
-    const target = parsed.findIndex((holder) => holder.wallet.toBase58() === wallet);
-    if (target < 0) return c.json({ error: "wallet is not in this round snapshot" }, 404);
-    const tree = buildMerkle(parsed.map((holder) => hashLeaf(holder.wallet.toBytes(), holder.amount)));
-    return c.json({
-      roundId,
-      weight: parsed[target].amount.toString(),
-      root: Buffer.from(tree.root).toString("hex"),
-      proof: tree.proofs[target].map((node) => Array.from(node)),
-    });
-  });
-
   return app;
 }
 
-function isPubkey(value: string): boolean {
-  try {
-    const key = new PublicKey(value);
-    return PublicKey.isOnCurve(key.toBytes()) || key.toBase58() === value;
-  } catch {
-    return false;
+type Turnout = { voters: number; weight: number };
+
+/** Distinct voters per round and the sum of their card weights, in one query. */
+async function voterCounts(roundIds: number[]): Promise<Map<number, Turnout>> {
+  if (roundIds.length === 0) return new Map();
+  const rows = await prisma.$queryRaw<{ roundId: number; voters: bigint; weight: number }[]>`
+    SELECT v."roundId", COUNT(*) AS voters, SUM(COALESCE(c.weight, '1')::numeric)::float8 AS weight
+    FROM (SELECT DISTINCT "roundId", voter FROM "PaperVote" WHERE "roundId" = ANY(${roundIds})) v
+    LEFT JOIN "Card" c ON c."roundId" = v."roundId" AND c.voter = v.voter
+    GROUP BY v."roundId"`;
+  return new Map(rows.map((row) => [row.roundId, { voters: Number(row.voters), weight: Number(row.weight) }]));
+}
+
+async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundView> {
+  turnout ??= (await voterCounts([round.id])).get(round.id) ?? { voters: 0, weight: 0 };
+  return {
+    roundId: round.id,
+    status: round.status,
+    startTs: round.startTs.toISOString(),
+    endTs: round.endTs.toISOString(),
+    voters: turnout.voters,
+    crowdWeight: turnout.weight,
+    sampleCommit: round.sampleCommit,
+    treasuryLamports: round.treasuryLamports,
+    dailyFeeLamports: round.dailyFeeLamports,
+    // Open rounds value the stake at today's price; closed rounds keep the price they were placed at.
+    solUsd: round.status === "open" ? await solUsd() : round.solUsd,
+    stakeLamports: round.stakeLamports,
+    stakeUsdc: round.stakeUsdc,
+    payoutUsdc: round.payoutUsdc,
+    proposals: round.proposals.map((proposal) => ({
+      index: proposal.index,
+      game: proposal.game,
+      sport: proposal.sport,
+      league: proposal.league,
+      leagueName: proposal.leagueName,
+      conditionId: proposal.conditionId,
+      outcomeIndex: proposal.outcomeIndex,
+      team: proposal.team,
+      teamAbbr: proposal.teamAbbr,
+      teamLogo: proposal.teamLogo,
+      teamColor: proposal.teamColor,
+      teamRecord: proposal.teamRecord,
+      opponent: proposal.opponent,
+      title: proposal.title,
+      gameStart: proposal.gameStart.toISOString(),
+      price: proposal.price,
+      crowd: round2(proposal.crowd),
+      result: proposal.result,
+      polymarketUrl: proposal.polymarketUrl,
+    })),
+    bets: round.bets.map((bet) => ({
+      index: bet.proposalIndex,
+      crowd: round2(bet.crowd),
+      stakeShare: bet.stakeShare,
+      stakeLamports: bet.stakeLamports,
+      stakeUsdc: bet.stakeUsdc,
+      entryPrice: bet.entryPrice,
+      status: bet.status,
+      payoutUsdc: bet.payoutUsdc,
+    })),
+  };
+}
+
+type Standing = { voter: string; view: Omit<LeaderRow, "rank" | "isYou"> };
+let standings: { at: number; rows: Promise<Standing[]> } | null = null;
+
+/**
+ * Every voter with at least one graded pick, best first. Scores only move when
+ * results land or someone renames, so a short cache keeps the full scan off hot paths.
+ */
+function scoreboard(): Promise<Standing[]> {
+  if (!standings || Date.now() - standings.at > 30_000) {
+    const rows = computeScoreboard();
+    standings = { at: Date.now(), rows };
+    rows.catch(() => {
+      standings = null;
+    });
   }
+  return standings.rows;
+}
+
+export function invalidateScoreboard(): void {
+  standings = null;
+}
+
+async function computeScoreboard(): Promise<Standing[]> {
+  const [votes, graded, names] = await Promise.all([
+    prisma.paperVote.findMany({ where: { round: { status: { not: "open" } } } }),
+    prisma.proposal.findMany({
+      where: { result: { not: null }, round: { status: { not: "open" } } },
+      select: { roundId: true, index: true, price: true, result: true },
+    }),
+    prisma.voter.findMany(),
+  ]);
+  const byKey = new Map(graded.map((proposal) => [`${proposal.roundId}:${proposal.index}`, proposal]));
+  const nameOf = new Map(names.map((row) => [row.id, row.name]));
+  const totals = new Map<string, { score: number; rounds: Set<number>; hits: number; picks: number }>();
+  for (const vote of votes) {
+    const proposal = byKey.get(`${vote.roundId}:${vote.proposalIndex}`);
+    if (!proposal) continue;
+    const entry = totals.get(vote.voter) ?? { score: 0, rounds: new Set<number>(), hits: 0, picks: 0 };
+    entry.score += pickScore(vote.percent, proposal.price, proposal.result);
+    entry.rounds.add(vote.roundId);
+    if (proposal.result !== "void") entry.picks += 1;
+    if (proposal.result === "won") entry.hits += 1;
+    totals.set(vote.voter, entry);
+  }
+  return [...totals.entries()]
+    .map(([voter, entry]) => ({
+      voter,
+      view: {
+        name: nameOf.get(voter) ?? nicknameFor(voter),
+        score: round2(entry.score),
+        rounds: entry.rounds.size,
+        hits: entry.hits,
+        picks: entry.picks,
+      },
+    }))
+    .sort((a, b) => b.view.score - a.view.score || b.view.hits - a.view.hits);
+}
+
+async function voterName(voter: string): Promise<string> {
+  const row = await prisma.voter.findUnique({ where: { id: voter } });
+  return row?.name ?? nicknameFor(voter);
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }

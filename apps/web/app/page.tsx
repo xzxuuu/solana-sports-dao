@@ -1,102 +1,99 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useWallet } from "@solana/wallet-adapter-react";
-import { SPORT_LABELS, type ProposalView, type RoundView, type SportCategory } from "@dao-bet/shared";
-import { CategoryBar } from "../components/CategoryBar";
-import { Countdown } from "../components/Countdown";
-import { ProposalCard } from "../components/ProposalCard";
-import { getCurrentRound, getVoteProof, lamportsToSol } from "../lib/api";
-import { castVote, useDaoProgram } from "../lib/anchor";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { StatsView } from "@dao-bet/shared";
+import { SlateBoard } from "../components/SlateBoard";
+import { api } from "../lib/api";
+import { BRAND } from "../lib/brand";
+import { money, usdc } from "../lib/format";
+import { useCurrentRound } from "../lib/useRound";
 
-export default function VotePage() {
-  const { publicKey } = useWallet();
-  const loadProgram = useDaoProgram();
-  const [sport, setSport] = useState<SportCategory>("nfl");
-  const [round, setRound] = useState<RoundView | null>(null);
-  const [message, setMessage] = useState("");
-  const [busyIndex, setBusyIndex] = useState<number | null>(null);
-  const [error, setError] = useState("");
+const STEPS = [
+  { n: "01", title: `Hold ${BRAND.ticker}`, body: "Your tokens are your seat and your share." },
+  { n: "02", title: "Call the slate", body: "Spread 100 points across tonight's games." },
+  { n: "03", title: "The locks get bet", body: "The crowd's three surest calls take the pot." },
+  { n: "04", title: "Collect on wins", body: "Payouts go to every holder. Picking pays extra." },
+];
 
+export default function LandingPage() {
+  const { round, loaded } = useCurrentRound();
+  const [stats, setStats] = useState<StatsView | null>(null);
   useEffect(() => {
-    getCurrentRound()
-      .then(setRound)
-      .catch(() => setError("The market board is offline. Start the backend to load today's slate."));
+    api.stats().then(setStats).catch(() => setStats(null));
   }, []);
-
-  const visible = useMemo(
-    () => round?.proposals.filter((proposal) => proposal.sport === sport) ?? [],
-    [round, sport],
-  );
-  const totalVotes = round?.proposals.reduce((sum, proposal) => sum + Number(proposal.votes), 0) ?? 0;
-
-  async function onVote(proposal: ProposalView) {
-    setMessage("");
-    if (!publicKey || !loadProgram) {
-      setMessage("Connect Phantom or Solflare to cast this vote.");
-      return;
-    }
-    if (!round) return;
-    setBusyIndex(proposal.index);
-    try {
-      const proof = await getVoteProof(publicKey.toBase58(), round.roundId);
-      const program = await loadProgram();
-      const signature = await castVote({
-        program,
-        voter: publicKey,
-        roundId: round.roundId,
-        proposalIndex: proposal.index,
-        weight: proof.weight,
-        proof: proof.proof,
-      });
-      setMessage(`Vote sent: ${signature}`);
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Vote failed");
-    } finally {
-      setBusyIndex(null);
-    }
-  }
+  const graded = stats ? stats.linesWon + stats.linesLost : 0;
 
   return (
-    <div className="space-y-6">
-      <section className="grid gap-3 border border-line bg-panel/70 p-4 sm:grid-cols-3">
-        <Stat label="Treasury" value={round ? `${lamportsToSol(round.treasuryLamports)} SOL` : "—"} />
-        <Stat label="Today's fees" value={round ? `${lamportsToSol(round.dailyFeeLamports)} SOL` : "—"} />
-        <div>
-          <div className="text-xs uppercase tracking-[0.16em] text-mute">Voting closes</div>
-          {round ? <Countdown endTs={round.endTs} /> : <div className="font-display text-4xl">—</div>}
+    <div className="mx-auto max-w-6xl px-4 sm:px-6">
+      <section className="grid items-center gap-12 pb-20 pt-14 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pt-24">
+        <div className="animate-rise">
+          <p className="text-xs font-medium text-mute">
+            {BRAND.ticker} <span className="mx-2 text-line">/</span> Season zero
+          </p>
+          <h1 className="mt-6 font-display text-[76px] font-black uppercase leading-[0.8] tracking-tight sm:text-[120px]">
+            Only the
+            <br />
+            locks get <span className="text-volt">bet.</span>
+          </h1>
+          <p className="mt-8 max-w-md text-lg leading-relaxed text-mute">
+            Holders spread 100 points across tonight&apos;s games. The calls the whole room agrees on get bet with the token&apos;s fees.
+          </p>
+          <div className="mt-10 flex flex-wrap items-center gap-6">
+            <Link href="/board" className="btn-volt px-7 py-4 text-xl">
+              Make tonight&apos;s picks
+            </Link>
+            <Link href="/docs" className="font-display text-lg font-bold uppercase tracking-wider text-mute underline-offset-8 transition hover:text-ink hover:underline">
+              How it works
+            </Link>
+          </div>
+        </div>
+
+        <div className="animate-rise [animation-delay:120ms]">
+          {round && round.proposals.length > 0 ? (
+            <SlateBoard round={round} />
+          ) : (
+            <div className="grid aspect-[4/3] place-items-center rounded-2xl border border-line bg-surface/90">
+              <p className="text-xs font-medium text-mute">
+                {loaded ? "Tonight's slate is being drawn" : "Loading tonight"}
+              </p>
+            </div>
+          )}
         </div>
       </section>
-      <CategoryBar value={sport} onChange={setSport} />
-      {error ? <p className="text-ember">{error}</p> : null}
-      {message ? <p className="border border-line bg-pitch px-3 py-2 text-sm">{message}</p> : null}
-      {round && visible.length === 0 ? (
-        <div className="border border-dashed border-line px-4 py-10 text-center">
-          <p className="font-display text-3xl">No {SPORT_LABELS[sport]} slate today</p>
-          <p className="mt-2 text-mute">This round has no {SPORT_LABELS[sport]} moneyline.</p>
-        </div>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {visible.map((proposal) => (
-            <ProposalCard
-              key={proposal.index}
-              proposal={proposal}
-              totalVotes={totalVotes}
-              busy={busyIndex === proposal.index}
-              onVote={onVote}
-            />
+
+      <section className="border-t border-line/70 py-16">
+        <ol className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map((step) => (
+            <li key={step.n}>
+              <p className="numeral text-base text-volt">{step.n}</p>
+              <h2 className="mt-3 font-display text-3xl font-black uppercase leading-none">{step.title}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-mute">{step.body}</p>
+            </li>
           ))}
-        </div>
-      )}
+        </ol>
+        <Link href="/docs" className="mt-10 inline-block text-xs font-medium text-mute hover:text-ink">
+          The fine print →
+        </Link>
+      </section>
+
+      {stats && graded > 0 ? (
+        <section className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-4">
+          <Figure label="Lines won" value={`${stats.linesWon}/${graded}`} />
+          <Figure label="Paid back" value={money(usdc(stats.paidUsdc), { cents: false })} accent />
+          <Figure label="Days bet" value={String(stats.rounds)} />
+          <Figure label="Pickers" value={String(stats.pickers)} />
+        </section>
+      ) : null}
     </div>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Figure({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) {
   return (
-    <div>
-      <div className="text-xs uppercase tracking-[0.16em] text-mute">{label}</div>
-      <div className="font-display text-4xl">{value}</div>
+    <div className="bg-surface px-6 py-7">
+      <p className={`numeral text-5xl leading-none ${accent ? "text-volt" : ""}`}>{value}</p>
+      <p className="mt-3 text-xs font-medium text-mute">{label}</p>
     </div>
   );
 }

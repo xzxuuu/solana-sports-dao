@@ -35,13 +35,8 @@ pub fn open_round(ctx: Context<OpenRound>, round_id: u64) -> Result<()> {
             .as_ref()
             .ok_or(DaoError::RoundStillActive)?;
         require!(previous.id == treasury.current_round, DaoError::RoundStillActive);
-        require!(
-            matches!(
-                previous.status,
-                RoundStatus::SettledWin | RoundStatus::SettledLoss | RoundStatus::Cancelled
-            ),
-            DaoError::RoundStillActive
-        );
+        // The next form may open while yesterday's bets wait for their games.
+        require!(previous.status != RoundStatus::Open, DaoError::RoundStillActive);
     }
 
     let now = Clock::get()?.unix_timestamp;
@@ -55,12 +50,15 @@ pub fn open_round(ctx: Context<OpenRound>, round_id: u64) -> Result<()> {
     round.snapshot_root = [0u8; 32];
     round.snapshot_supply = 0;
     round.proposal_count = 0;
-    round.winning_index = crate::constants::NO_WINNER;
+    round.book = [Default::default(); 3];
+    round.book_len = 0;
     round.stake_lamports = 0;
     round.payout_usdc = 0;
+    round.claimed_usdc = 0;
     round.distribution_root = [0u8; 32];
     round.fees_baseline = treasury.fee_cursor;
     round.total_vote_weight = 0;
+    round.cards_root = [0u8; 32];
     round.bump = ctx.bumps.round;
 
     ctx.accounts.treasury.current_round = round_id;
@@ -80,6 +78,9 @@ pub struct SetSnapshotRoot<'info> {
     pub round: Account<'info, Round>,
 }
 
+/// Publish holder weights. The keeper sets them at the open and replaces them
+/// with the final weights (each wallet's lowest balance across the day's
+/// checks) after the close. Weights lock once any ballot or tally lands.
 pub fn set_snapshot_root(
     ctx: Context<SetSnapshotRoot>,
     snapshot_root: [u8; 32],
@@ -89,17 +90,13 @@ pub fn set_snapshot_root(
     require!(round.id == ctx.accounts.treasury.current_round, DaoError::RoundNotOpen);
     require!(round.status == RoundStatus::Open, DaoError::RoundNotOpen);
     require!(round.total_vote_weight == 0, DaoError::SnapshotLocked);
-    require!(
-        Clock::get()?.unix_timestamp < round.end_ts,
-        DaoError::VotingClosed
-    );
     round.snapshot_root = snapshot_root;
     round.snapshot_supply = snapshot_supply;
     Ok(())
 }
 
 #[derive(Accounts)]
-#[instruction(condition_id: [u8; 32], outcome_index: u8)]
+#[instruction(condition_id: [u8; 32], outcome_index: u8, game: u8)]
 pub struct CreateProposal<'info> {
     #[account(mut)]
     pub authority: Signer<'info>,
@@ -126,7 +123,9 @@ pub fn create_proposal(
     ctx: Context<CreateProposal>,
     condition_id: [u8; 32],
     outcome_index: u8,
+    game: u8,
 ) -> Result<()> {
+    require!(game < crate::constants::MAX_GAMES, DaoError::BadGame);
     let round = &mut ctx.accounts.round;
     require!(round.id == ctx.accounts.treasury.current_round, DaoError::RoundNotOpen);
     require!(round.status == RoundStatus::Open, DaoError::RoundNotOpen);
@@ -143,6 +142,7 @@ pub fn create_proposal(
     let proposal = &mut ctx.accounts.proposal;
     proposal.round = round.id;
     proposal.index = index;
+    proposal.game = game;
     proposal.condition_id = condition_id;
     proposal.outcome_index = outcome_index;
     proposal.votes = 0;

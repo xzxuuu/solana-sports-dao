@@ -1,39 +1,43 @@
-import type { ClaimView, HistoryRow, RoundView } from "@dao-bet/shared";
+import type {
+  Allocations,
+  BallotView,
+  ClaimView,
+  LeaderRow,
+  MeView,
+  RoundView,
+  StatsView,
+} from "@dao-bet/shared";
 
-async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path, { cache: "no-store" });
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/backend${path}`, { cache: "no-store", ...init });
+  const body = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!response.ok) {
-    throw new Error(`request failed ${response.status}`);
+    throw new Error(body?.error ?? "The server didn't answer. Is the backend running?");
   }
-  return response.json() as Promise<T>;
+  return body as T;
 }
 
-export function getCurrentRound(): Promise<RoundView | null> {
-  return getJson<RoundView | null>("/backend/rounds/current");
+function post<T>(path: string, payload: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 }
 
-export function getHistory(): Promise<HistoryRow[]> {
-  return getJson<HistoryRow[]>("/backend/rounds/history");
-}
+const q = encodeURIComponent;
 
-export function getClaim(wallet?: string): Promise<ClaimView> {
-  const query = wallet ? `?wallet=${wallet}` : "";
-  return getJson<ClaimView>(`/backend/claim${query}`);
-}
+export const api = {
+  currentRound: () => request<RoundView | null>("/rounds/current"),
+  rounds: (limit = 14) => request<RoundView[]>(`/rounds?limit=${limit}`),
+  ballot: (voter: string) => request<BallotView>(`/ballot?voter=${q(voter)}`),
+  /** Wallet voters pass the signature over `ballotMessage`; practice voters pass nothing. */
+  saveBallot: (voter: string, allocations: Allocations, signed?: Signed) => post<RoundView>("/ballot", { voter, allocations, ...signed }),
+  rename: (voter: string, name: string, signed?: Signed) => post<{ name: string }>("/voter/name", { voter, name, ...signed }),
+  leaderboard: (voter: string) => request<{ rows: LeaderRow[]; you: LeaderRow | null }>(`/leaderboard?voter=${q(voter)}`),
+  me: (voter: string) => request<MeView>(`/me?voter=${q(voter)}`),
+  stats: () => request<StatsView>("/stats"),
+  claim: (wallet?: string) => request<ClaimView>(`/claim${wallet ? `?wallet=${q(wallet)}` : ""}`),
+};
 
-export function getVoteProof(wallet: string, roundId: number): Promise<{
-  weight: string;
-  proof: number[][];
-}> {
-  return getJson(`/backend/proof?wallet=${wallet}&roundId=${roundId}`);
-}
-
-export function lamportsToSol(lamports: string): string {
-  const value = Number(lamports) / 1_000_000_000;
-  return value.toLocaleString(undefined, { maximumFractionDigits: 3 });
-}
-
-export function usdcUnits(amount: string): string {
-  const value = Number(amount) / 1_000_000;
-  return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
+export type Signed = { signedAt: string; signature: string };

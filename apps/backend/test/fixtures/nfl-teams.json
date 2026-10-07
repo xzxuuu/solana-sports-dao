@@ -1,0 +1,258 @@
+[
+ {
+  "name": "Dallas Cowboys",
+  "alias": "Cowboys",
+  "abbreviation": "dal",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/DAL.png",
+  "color": "#004A93",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Green Bay Packers",
+  "alias": "Packers",
+  "abbreviation": "gb",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/GB.png",
+  "color": "#206040",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Minnesota Vikings",
+  "alias": "Vikings",
+  "abbreviation": "min",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/MIN.png",
+  "color": "#623599",
+  "record": "4-0-0"
+ },
+ {
+  "name": "Carolina Panthers",
+  "alias": "Panthers",
+  "abbreviation": "car",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/CAR.png",
+  "color": "#0080C0",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Atlanta Falcons",
+  "alias": "Falcons",
+  "abbreviation": "atl",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/ATL.png",
+  "color": "#A00020",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Las Vegas Raiders",
+  "alias": "Raiders",
+  "abbreviation": "lv",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/LV.png",
+  "color": "#989393",
+  "record": "3-1-0"
+ },
+ {
+  "name": "Los Angeles Chargers",
+  "alias": "Chargers",
+  "abbreviation": "lac",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/LAC.png",
+  "color": "#0060C0",
+  "record": "0-4-0"
+ },
+ {
+  "name": "Kansas City Chiefs",
+  "alias": "Chiefs",
+  "abbreviation": "kc",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/KC.png",
+  "color": "#C00000",
+  "record": "4-0-0"
+ },
+ {
+  "name": "Detroit Lions",
+  "alias": "Lions",
+  "abbreviation": "det",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/DET.png",
+  "color": "#0080C0",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Tampa Bay Buccaneers",
+  "alias": "Buccaneers",
+  "abbreviation": "tb",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/TB.png",
+  "color": "#C02020",
+  "record": "0-4-0"
+ },
+ {
+  "name": "New Orleans Saints",
+  "alias": "Saints",
+  "abbreviation": "no",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/NO.png",
+  "color": "#C0A080",
+  "record": "1-3-0"
+ },
+ {
+  "name": "Seattle Seahawks",
+  "alias": "Seahawks",
+  "abbreviation": "sea",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/SEA.png",
+  "color": "#69be28",
+  "record": "3-1-0"
+ },
+ {
+  "name": "San Francisco 49ers",
+  "alias": "49ers",
+  "abbreviation": "sf",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/SF.png",
+  "color": "#C00000",
+  "record": "4-0-0"
+ },
+ {
+  "name": "Los Angeles Rams",
+  "alias": "Rams",
+  "abbreviation": "la",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/LAR.png",
+  "color": "#0060A0",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Arizona Cardinals",
+  "alias": "Cardinals",
+  "abbreviation": "ari",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/ARZ.png",
+  "color": "#A02040",
+  "record": "1-3-0"
+ },
+ {
+  "name": "Philadelphia Eagles",
+  "alias": "Eagles",
+  "abbreviation": "phi",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/PHI.png",
+  "color": "#008282",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Indianapolis Colts",
+  "alias": "Colts",
+  "abbreviation": "ind",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/IND.png",
+  "color": "#0044AA",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Houston Texans",
+  "alias": "Texans",
+  "abbreviation": "hou",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/HOU.png",
+  "color": "#2144A2",
+  "record": "0-4-0"
+ },
+ {
+  "name": "Miami Dolphins",
+  "alias": "Dolphins",
+  "abbreviation": "mia",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/MIA.png",
+  "color": "#008080",
+  "record": "0-4-0"
+ },
+ {
+  "name": "Pittsburgh Steelers",
+  "alias": "Steelers",
+  "abbreviation": "pit",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/PIT.png",
+  "color": "#E0A000",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Cleveland Browns",
+  "alias": "Browns",
+  "abbreviation": "cle",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/CLE.png",
+  "color": "#E02000",
+  "record": "3-1-0"
+ },
+ {
+  "name": "Denver Broncos",
+  "alias": "Broncos",
+  "abbreviation": "den",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/DEN.png",
+  "color": "#E04000",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Buffalo Bills",
+  "alias": "Bills",
+  "abbreviation": "buf",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/BUF.png",
+  "color": "#0040C0",
+  "record": "3-1-0"
+ },
+ {
+  "name": "New England Patriots",
+  "alias": "Patriots",
+  "abbreviation": "ne",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/NE.png",
+  "color": "#1A4B98",
+  "record": "2-2-0"
+ },
+ {
+  "name": "New York Jets",
+  "alias": "Jets",
+  "abbreviation": "nyj",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/NYJ.png",
+  "color": "#008257",
+  "record": "1-3-0"
+ },
+ {
+  "name": "Baltimore Ravens",
+  "alias": "Ravens",
+  "abbreviation": "bal",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/BAL.png",
+  "color": "#4040A0",
+  "record": "3-1-0"
+ },
+ {
+  "name": "Cincinnati Bengals",
+  "alias": "Bengals",
+  "abbreviation": "cin",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/CIN.png",
+  "color": "#E04000",
+  "record": "2-2-0"
+ },
+ {
+  "name": "Jacksonville Jaguars",
+  "alias": "Jaguars",
+  "abbreviation": "jax",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/JAX.png",
+  "color": "#00A0C0",
+  "record": "3-1-0"
+ },
+ {
+  "name": "Tennessee Titans",
+  "alias": "Titans",
+  "abbreviation": "ten",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/TEN.png",
+  "color": "#244890",
+  "record": "0-4-0"
+ },
+ {
+  "name": "Washington Commanders",
+  "alias": "Commanders",
+  "abbreviation": "was",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/WSH.png",
+  "color": "#9C0000",
+  "record": "1-3-0"
+ },
+ {
+  "name": "New York Giants",
+  "alias": "Giants",
+  "abbreviation": "nyg",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/NYG.png",
+  "color": "#2244AC",
+  "record": "3-1-0"
+ },
+ {
+  "name": "Chicago Bears",
+  "alias": "Bears",
+  "abbreviation": "chi",
+  "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/CHI.png",
+  "color": "#2144A3",
+  "record": "3-1-0"
+ }
+]

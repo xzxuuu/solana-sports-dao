@@ -1,45 +1,207 @@
 import type { SportCategory } from "./sports";
 
+/** A game the crowd puts under 15% never gets a ticket. */
+export const CONVICTION_FLOOR = 15;
+/** The day's stake is split across at most this many lines. */
+export const MAX_FILLED_LINES = 3;
+/** Games on one slate. Each game has two sides, so the program holds twice this many proposals. */
+export const MAX_GAMES = 8;
+export const MAX_PROPOSALS = MAX_GAMES * 2;
+
+export type SideResult = "won" | "lost" | "void";
+
+/**
+ * One side of one game. A proposal is what a ballot puts points on and what
+ * the treasury can buy: a single outcome token on a single Polymarket market.
+ */
 export type ProposalView = {
   index: number;
+  /** Shared by both sides of the same matchup. The book never backs both. */
+  game: number;
   sport: SportCategory;
+  league: string;
+  leagueName: string;
   conditionId: string;
-  question: string;
-  eventSlug: string;
-  matchup: string;
-  outcomeLabel: string;
   outcomeIndex: number;
-  yesPrice: number;
-  noPrice: number;
-  votes: string;
+  team: string;
+  teamAbbr: string;
+  teamLogo: string | null;
+  teamColor: string | null;
+  teamRecord: string | null;
+  opponent: string;
+  title: string;
+  gameStart: string;
+  /** Market's implied chance this side wins, 0..1. Frozen when the form closes. */
+  price: number;
+  /** Average share of everyone's 100 points, 0..100. */
+  crowd: number;
+  result: SideResult | null;
   polymarketUrl: string;
+};
+
+export type GameView = {
+  game: number;
+  sport: SportCategory;
+  league: string;
+  leagueName: string;
+  title: string;
+  gameStart: string;
+  polymarketUrl: string;
+  sides: [ProposalView, ProposalView];
+};
+
+export function groupGames(proposals: ProposalView[]): GameView[] {
+  const byGame = new Map<number, ProposalView[]>();
+  for (const proposal of proposals) {
+    const list = byGame.get(proposal.game) ?? [];
+    list.push(proposal);
+    byGame.set(proposal.game, list);
+  }
+  const games: GameView[] = [];
+  for (const [game, sides] of byGame) {
+    if (sides.length !== 2) continue;
+    sides.sort((a, b) => a.index - b.index);
+    const [first] = sides;
+    games.push({
+      game,
+      sport: first.sport,
+      league: first.league,
+      leagueName: first.leagueName,
+      title: first.title,
+      gameStart: first.gameStart,
+      polymarketUrl: first.polymarketUrl,
+      sides: [sides[0], sides[1]],
+    });
+  }
+  return games.sort((a, b) => a.gameStart.localeCompare(b.gameStart) || a.game - b.game);
+}
+
+export type BookLine = {
+  index: number;
+  game: number;
+  crowd: number;
+  /** Fraction of the day's stake, 0..1. Lines sum to 1. */
+  stakeShare: number;
+};
+
+/**
+ * The group's bet, from the crowd's average confidence:
+ *
+ * 1. Per game, keep only the side the crowd leans to. A dead-even game is skipped.
+ * 2. Drop anything under the 15% floor.
+ * 3. Keep the strongest three (ties go to the lower index).
+ * 4. Split the stake in proportion to what is left.
+ *
+ * `execute_book` in the Anchor program applies the same rule to vote weights.
+ */
+export function buildBook(proposals: { index: number; game: number; crowd: number }[]): BookLine[] {
+  type Line = { index: number; game: number; crowd: number };
+  const byGame = new Map<number, Line[]>();
+  for (const proposal of proposals) {
+    const crowd = Number.isFinite(proposal.crowd) ? proposal.crowd : 0;
+    const sides = byGame.get(proposal.game) ?? [];
+    sides.push({ index: proposal.index, game: proposal.game, crowd });
+    byGame.set(proposal.game, sides);
+  }
+  const leaders: Line[] = [];
+  for (const sides of byGame.values()) {
+    const top = Math.max(...sides.map((side) => side.crowd));
+    const atTop = sides.filter((side) => side.crowd === top);
+    if (atTop.length === 1) leaders.push(atTop[0]);
+  }
+  const ranked = leaders
+    .filter((line) => line.crowd >= CONVICTION_FLOOR)
+    .sort((a, b) => b.crowd - a.crowd || a.index - b.index)
+    .slice(0, MAX_FILLED_LINES);
+  const total = ranked.reduce((sum, line) => sum + line.crowd, 0);
+  if (total <= 0) return [];
+  return ranked.map((line) => ({ ...line, stakeShare: line.crowd / total }));
+}
+
+export type RoundStatus = "open" | "executed" | "settled" | "cancelled";
+export type BetStatus = "pending" | "won" | "lost" | "void";
+
+export type BetView = {
+  index: number;
+  crowd: number;
+  stakeShare: number;
+  stakeLamports: string;
+  /** USDC base units (6 decimals) the stake was worth when it was placed. */
+  stakeUsdc: string;
+  entryPrice: number;
+  status: BetStatus;
+  payoutUsdc: string;
 };
 
 export type RoundView = {
   roundId: number;
-  status: "open" | "executed" | "settled_win" | "settled_loss" | "cancelled";
+  status: RoundStatus;
   startTs: string;
   endTs: string;
+  voters: number;
+  /** Sum of every card's weight: snapshot balances once live, one per browser in practice. */
+  crowdWeight: number;
+  /** SHA-256 of the secret seed behind the day's random balance checks. Empty in practice season. */
+  sampleCommit: string;
   treasuryLamports: string;
   dailyFeeLamports: string;
+  /** SOL price used to value the stake. */
+  solUsd: number;
   stakeLamports: string;
+  stakeUsdc: string;
+  payoutUsdc: string;
   proposals: ProposalView[];
+  bets: BetView[];
 };
 
-export type HistoryRow = {
+export type Allocations = Record<string, number>;
+
+export type BallotView = {
+  voter: string;
+  name: string;
+  allocations: Allocations;
+  savedAt: string | null;
+  /** What this voter's card weighs today: snapshot balance (base units) for wallets, "1" in practice. */
+  weight: string;
+};
+
+export type LeaderRow = {
+  rank: number;
+  name: string;
+  /** Points won or lost if each pick had been bet at the closing price. */
+  score: number;
+  rounds: number;
+  /** Picks that won, out of picks that resolved. */
+  hits: number;
+  picks: number;
+  isYou: boolean;
+};
+
+export type MyRound = {
   roundId: number;
-  sport: SportCategory;
-  matchup: string;
-  outcomeLabel: string;
-  result: "win" | "loss" | "cancelled";
-  stakeLamports: string;
-  payoutUsdc: string;
-  polymarketUrl: string;
+  endTs: string;
+  score: number | null;
+  picks: { index: number; team: string; opponent: string; percent: number; result: SideResult | null; price: number }[];
+};
+
+export type MeView = {
+  name: string;
+  score: number;
+  rank: number | null;
+  rounds: MyRound[];
+};
+
+export type StatsView = {
+  rounds: number;
+  linesWon: number;
+  linesLost: number;
+  stakedUsdc: string;
+  paidUsdc: string;
+  pickers: number;
 };
 
 export type ClaimView = {
   wallet: string | null;
-  tokenBalance: string | null;
   claimableUsdc: string;
   totalDistributedUsdc: string;
   claims: {
@@ -48,3 +210,10 @@ export type ClaimView = {
     proof: string[];
   }[];
 };
+
+/** Score of one pick, in points: what `percent` points would have returned at `price`. */
+export function pickScore(percent: number, price: number, result: SideResult | null): number {
+  if (result === "won") return percent * (1 / price - 1);
+  if (result === "lost") return -percent;
+  return 0;
+}

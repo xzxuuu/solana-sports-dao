@@ -3,37 +3,66 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import { LIVE } from "../lib/format";
+import { useCurrentRound } from "../lib/useRound";
+import { useCountdown } from "./Countdown";
+import { Logo } from "./Logo";
 
 const links = [
-  { href: "/", label: "Vote" },
-  { href: "/claim", label: "Claim" },
-  { href: "/history", label: "History" },
+  { href: "/board", label: "Today" },
+  { href: "/results", label: "Results" },
+  { href: "/winnings", label: "Winnings" },
+  { href: "/docs", label: "Docs" },
 ];
 
 export function Header() {
   const pathname = usePathname();
+  const showWallet = LIVE || pathname === "/winnings";
+
   return (
-    <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-5">
-      <Link href="/" className="font-display text-2xl tracking-[0.18em]">
-        DAO-BET
-      </Link>
-      <nav className="flex items-center gap-1 rounded-full border border-line bg-panel/80 p-1">
-        {links.map((link) => {
-          const active = pathname === link.href;
-          return (
-            <Link
-              key={link.href}
-              href={link.href}
-              className={`rounded-full px-4 py-1.5 font-display text-sm tracking-[0.14em] ${
-                active ? "bg-lime text-pitch" : "text-mute hover:text-bone"
-              }`}
-            >
-              {link.label}
-            </Link>
-          );
-        })}
-      </nav>
-      <WalletMultiButton />
+    <header className="sticky top-0 z-40 border-b border-line/60 bg-night/90 backdrop-blur">
+      <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
+        <Logo />
+        <nav className="ml-auto flex h-full items-stretch gap-4 sm:ml-10 sm:mr-auto sm:gap-7">
+          {links.map((link) => {
+            const active = pathname === link.href;
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                aria-current={active ? "page" : undefined}
+                className={`relative flex items-center font-display text-[15px] font-extrabold uppercase tracking-wider transition ${
+                  active ? "text-ink" : "text-mute hover:text-ink"
+                }`}
+              >
+                {link.label}
+                {active ? <span className="absolute inset-x-0 -bottom-px h-0.5 bg-volt" /> : null}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="hidden items-center gap-5 md:flex">
+          {pathname === "/board" ? null : <LockTime />}
+          {showWallet ? <WalletMultiButton /> : null}
+        </div>
+      </div>
     </header>
+  );
+}
+
+function LockTime() {
+  const { round } = useCurrentRound();
+  const { ms, parts } = useCountdown(round?.endTs ?? null);
+  if (!round) return null;
+  return (
+    <Link href="/board" className="text-[13px] tabular-nums text-mute transition hover:text-ink">
+      {ms > 0 ? (
+        <>
+          Locks in <span className="font-semibold text-ink">{parts.join(":")}</span>
+        </>
+      ) : (
+        "Locking now"
+      )}
+    </Link>
   );
 }

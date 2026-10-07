@@ -1,0 +1,521 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { ballotMessage, groupGames, type Allocations, type GameView, type RoundView } from "@dao-bet/shared";
+import { burst } from "../../components/Confetti";
+import { CountUp } from "../../components/CountUp";
+import { useCountdown } from "../../components/Countdown";
+import { GameCard } from "../../components/GameCard";
+import { Icon } from "../../components/Icon";
+import { Figure, PageHeader } from "../../components/PageHeader";
+import { PointsRing, type RingSlice } from "../../components/PointsRing";
+import { Ticket } from "../../components/Ticket";
+import { api } from "../../lib/api";
+import { readable } from "../../lib/color";
+import { BRAND } from "../../lib/brand";
+import { projectCrowd, sameAllocations, totalPoints } from "../../lib/book";
+import { LIVE, money, sol } from "../../lib/format";
+import { useCurrentRound } from "../../lib/useRound";
+import { signText, useVoter } from "../../lib/voter";
+
+type Toast = { kind: "ok" | "error"; text: string };
+
+export default function BoardPage() {
+  const { round, loaded, error, setRound } = useCurrentRound();
+  const { signMessage } = useWallet();
+  const { setVisible: openWalletModal } = useWalletModal();
+  const { voter, needsWallet } = useVoter();
+  const [name, setName] = useState("");
+  const [weight, setWeight] = useState(1);
+  const [saved, setSaved] = useState<Allocations>({});
+  const [mine, setMine] = useState<Allocations>({});
+  const [focus, setFocus] = useState<Record<number, number>>({});
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const { ms } = useCountdown(round?.endTs ?? null);
+  const locked = !round || ms === 0;
+
+  // Load your saved card once per round and voter; a new round (or wallet) starts you fresh.
+  useEffect(() => {
+    if (!voter || !round) return;
+    const key = `${voter}:${round.roundId}`;
+    if (loadedFor === key) return;
+    let cancelled = false;
+    api
+      .ballot(voter)
+      .then((ballot) => {
+        if (cancelled) return;
+        setSaved(ballot.allocations);
+        setMine(ballot.allocations);
+        setFocus({});
+        setName(ballot.name);
+        setWeight(Number(ballot.weight) || 1);
+        setLoadedFor(key);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLoadedFor(key);
+        setToast({ kind: "error", text: "Couldn't load your saved picks. Saving now will replace them." });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [voter, round, loadedFor]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(null), 4200);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
+  const games = useMemo(() => (round ? groupGames(round.proposals) : []), [round]);
+  const projected = useMemo(() => (round ? projectCrowd(round, saved, mine, weight) : []), [round, saved, mine, weight]);
+  const crowd = useMemo(() => new Map(projected.map((proposal) => [proposal.index, proposal.crowd])), [projected]);
+  const total = totalPoints(mine);
+  const remaining = 100 - total;
+  const dirty = !sameAllocations(saved, mine);
+  const hasSaved = totalPoints(saved) > 0;
+
+  const selectedSide = (game: GameView): number | null => {
+    const withPoints = game.sides.find((side) => (mine[String(side.index)] ?? 0) > 0);
+    return withPoints?.index ?? focus[game.game] ?? null;
+  };
+
+  function selectSide(game: GameView, index: number) {
+    const other = game.sides.find((side) => side.index !== index)!;
+    const moving = mine[String(other.index)] ?? 0;
+    setFocus((current) => ({ ...current, [game.game]: index }));
+    setMine((current) => {
+      const next = { ...current };
+      delete next[String(other.index)];
+      const free = 100 - totalPoints(next);
+      if (moving > 0) next[String(index)] = moving;
+      else if ((next[String(index)] ?? 0) === 0 && free > 0) next[String(index)] = Math.min(10, free);
+      return next;
+    });
+  }
+
+  function setPoints(index: number, value: number) {
+    setMine((current) => {
+      const have = current[String(index)] ?? 0;
+      const free = 100 - totalPoints(current);
+      const clamped = Math.max(0, Math.min(have + free, Math.round(value)));
+      const next = { ...current };
+      if (clamped === 0) delete next[String(index)];
+      else next[String(index)] = clamped;
+      return next;
+    });
+  }
+
+  /** Split 100 points evenly (in fives) across every side you've picked. */
+  function evenSplit() {
+    const picked = games.flatMap((game) => {
+      const side = selectedSide(game);
+      return side === null ? [] : [side];
+    });
+    if (picked.length === 0) return;
+    const base = Math.floor(100 / picked.length / 5) * 5;
+    let left = 100 - base * picked.length;
+    const next: Allocations = {};
+    for (const index of picked) {
+      const extra = left > 0 ? 5 : 0;
+      left -= extra;
+      next[String(index)] = base + extra;
+    }
+    setMine(next);
+  }
+
+  /** Send your saved card to the share sheet, or the clipboard where there isn't one. */
+  async function share() {
+    if (!round) return;
+    const lines = picks
+      .slice()
+      .sort((a, b) => b.value - a.value)
+      .map(({ side, value }) => `${String(value).padStart(3)}  ${side.team} over ${side.opponent}`);
+    const url = `${window.location.origin}/board`;
+    const text = [`My ${BRAND.name} card, round #${round.roundId}:`, ...lines, "", "Call the slate:"].join("\n");
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `My ${BRAND.name} card`, text, url });
+        return;
+      }
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      setToast({ kind: "ok", text: "Card copied. Paste it anywhere." });
+    } catch (err) {
+      // Closing the share sheet isn't an error worth showing.
+      if (err instanceof Error && err.name === "AbortError") return;
+      setToast({ kind: "error", text: "Couldn't share from this browser." });
+    }
+  }
+
+  async function save(origin: HTMLElement | null) {
+    if (needsWallet) {
+      openWalletModal(true);
+      return;
+    }
+    if (!round || !voter || total !== 100) return;
+    setSaving(true);
+    try {
+      if (LIVE) {
+        // A free signature, not a transaction. The server weighs it by this wallet's snapshot balance.
+        const signedAt = new Date().toISOString();
+        const signature = await signText(signMessage, ballotMessage({ roundId: round.roundId, allocations: mine, signedAt }));
+        setRound(await api.saveBallot(voter, mine, { signedAt, signature }));
+      } else {
+        setRound(await api.saveBallot(voter, mine));
+      }
+      setSaved(mine);
+      const rect = origin?.getBoundingClientRect();
+      burst(rect ? rect.left + rect.width / 2 : undefined, rect ? rect.top : undefined);
+      setToast({ kind: "ok", text: hasSaved ? "Picks updated. The ticket moved with you." : "You're in. Watch the group ticket take shape." });
+    } catch (err) {
+      setToast({ kind: "error", text: err instanceof Error ? err.message : "Couldn't save your picks." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const slices: RingSlice[] = games.flatMap((game) =>
+    game.sides.flatMap((side) => {
+      const value = mine[String(side.index)] ?? 0;
+      return value > 0 ? [{ key: String(side.index), value, color: readable(side.teamColor), label: side.team }] : [];
+    }),
+  );
+  const picks = games.flatMap((game) =>
+    game.sides.flatMap((side) => {
+      const value = mine[String(side.index)] ?? 0;
+      return value > 0 ? [{ side, value }] : [];
+    }),
+  );
+
+  const saveLabel = saving
+    ? LIVE
+      ? "Sign in your wallet…"
+      : "Locking in…"
+    : locked
+      ? "Picks are locked"
+      : needsWallet
+        ? "Connect wallet to pick"
+        : total !== 100
+          ? remaining > 0
+            ? `${remaining} points to place`
+            : "Over 100"
+          : dirty
+            ? hasSaved
+              ? "Update my picks"
+              : "Lock in my picks"
+            : "Picks saved";
+  const canSave = !saving && !locked && (needsWallet || (total === 100 && dirty));
+
+  const panel = (
+    <PointsPanel
+      slices={slices}
+      picks={picks}
+      remaining={remaining}
+      saveLabel={saveLabel}
+      canSave={canSave}
+      saved={!dirty && hasSaved}
+      onSave={save}
+      onReset={() => {
+        setMine(saved);
+        setFocus({});
+      }}
+      onClear={() => {
+        setMine({});
+        setFocus({});
+      }}
+      onEven={evenSplit}
+      onShare={share}
+      dirty={dirty}
+    />
+  );
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 pb-28 sm:px-6 lg:pb-0">
+      <Masthead round={round} name={name} />
+
+      {!loaded ? (
+        <BoardSkeleton />
+      ) : error ? (
+        <Empty icon="shield" title="The scoreboard is dark" body={error} />
+      ) : !round ? (
+        <Empty icon="clock" title="Tomorrow's slate is warming up" body="A new form opens as soon as Polymarket lists the next games. Check back in a minute." />
+      ) : games.length === 0 ? (
+        <Empty icon="clock" title="No games listed yet" body="This slate covers games that start in the 24 hours after picks lock. They get added here as Polymarket lists them." />
+      ) : (
+        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+          <div className="space-y-8">
+            {byDay(games).map(([label, dayGames]) => (
+              <section key={label}>
+                <h2 className="mb-4 font-display text-xl font-black uppercase tracking-wide text-mute">{label}</h2>
+                <div className="space-y-4">
+                  {dayGames.map((game, position) => (
+                    <div key={game.game} className="animate-rise" style={{ animationDelay: `${position * 60}ms` }}>
+                      <GameCard
+                        game={game}
+                        crowd={crowd}
+                        points={mine}
+                        selected={selectedSide(game)}
+                        remaining={remaining}
+                        locked={locked}
+                        onSelect={(index) => selectSide(game, index)}
+                        onPoints={setPoints}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+            <div className="lg:hidden">
+              <Ticket round={round} proposals={projected} />
+            </div>
+          </div>
+          <aside className="hidden space-y-5 lg:sticky lg:top-24 lg:block">
+            {panel}
+            <Ticket round={round} proposals={projected} />
+          </aside>
+        </div>
+      )}
+
+      {round && games.length > 0 ? (
+        <MobileBar slices={slices} remaining={remaining} picks={picks.length} saveLabel={saveLabel} canSave={canSave} onSave={save} />
+      ) : null}
+
+      {toast ? (
+        <div
+          role="status"
+          className={`fixed left-1/2 top-20 z-50 w-[min(92vw,420px)] -translate-x-1/2 animate-rise rounded-xl border px-4 py-3 text-sm shadow-2xl ${
+            toast.kind === "ok" ? "border-volt/50 bg-night/90 text-ink" : "border-loss/60 bg-night/90 text-loss"
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <Icon name={toast.kind === "ok" ? "check" : "x"} className={`h-4 w-4 shrink-0 ${toast.kind === "ok" ? "text-volt" : ""}`} strokeWidth={3} />
+            {toast.text}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The board's masthead: what this is, when it locks, and what's riding on it. */
+function Masthead({ round, name }: { round: RoundView | null; name: string }) {
+  const potUsd = round ? sol(round.dailyFeeLamports) * round.solUsd : 0;
+  const { ms, parts } = useCountdown(round?.endTs ?? null);
+  return (
+    <PageHeader
+      title="Tonight's slate"
+      figures={
+        <>
+          <Figure label="Locks in" value={round ? (ms > 0 ? parts.join(":") : "Locked") : "—"} tone={round !== null && ms > 0 && ms < 3_600_000 ? "flare" : undefined} />
+          <Figure label="On the line" value={round ? <CountUp value={potUsd} format={(value) => money(value, { cents: false })} /> : "—"} />
+          <Figure label="Pickers" value={round ? String(round.voters) : "—"} />
+        </>
+      }
+    >
+      {round ? `Round ${round.roundId}` : "Loading"} · {LIVE ? "live" : "practice season"}
+      {name ? (
+        <>
+          {" "}
+          · picking as{" "}
+          <Link href="/winnings" className="text-ink underline decoration-line underline-offset-4 hover:decoration-volt">
+            {name}
+          </Link>
+        </>
+      ) : null}
+      {" · "}
+      <Link href="/docs#rule" className="text-ink underline decoration-line underline-offset-4 hover:decoration-volt">
+        how the bet is built
+      </Link>
+    </PageHeader>
+  );
+}
+
+function PointsPanel({
+  slices,
+  picks,
+  remaining,
+  saveLabel,
+  canSave,
+  saved,
+  dirty,
+  onSave,
+  onReset,
+  onClear,
+  onEven,
+  onShare,
+}: {
+  slices: RingSlice[];
+  picks: { side: GameView["sides"][number]; value: number }[];
+  remaining: number;
+  saveLabel: string;
+  canSave: boolean;
+  saved: boolean;
+  dirty: boolean;
+  onSave: (origin: HTMLElement | null) => void;
+  onReset: () => void;
+  onClear: () => void;
+  onEven: () => void;
+  onShare: () => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="panel p-5">
+      <div className="flex items-center gap-5">
+        <PointsRing slices={slices}>
+          {remaining === 0 ? (
+            <div>
+              <div className="numeral text-5xl leading-none text-volt">100</div>
+              <div className="eyebrow mt-1 text-volt">Ready</div>
+            </div>
+          ) : (
+            <div>
+              <div key={remaining} className={`numeral animate-pop text-5xl leading-none ${remaining < 0 ? "text-loss" : ""}`}>{remaining}</div>
+              <div className="eyebrow mt-1">points left</div>
+            </div>
+          )}
+        </PointsRing>
+        <div className="min-w-0 flex-1">
+          <p className="eyebrow mb-2">Your card</p>
+          {picks.length === 0 ? (
+            <p className="text-sm leading-relaxed text-mute">Tap a team to drop your first points on it.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {picks.map(({ side, value }) => (
+                <li key={side.index} className="flex items-center gap-2 text-sm">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: readable(side.teamColor) }} />
+                  <span className="truncate font-semibold">{side.team}</span>
+                  <span className="numeral ml-auto text-lg">{value}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      <button
+        ref={button}
+        type="button"
+        disabled={!canSave}
+        onClick={() => onSave(button.current)}
+        className={`btn-volt mt-5 w-full ${saved && !dirty ? "!border !border-volt/50 !bg-volt/10 !text-volt !opacity-100" : ""}`}
+      >
+        {saved && !dirty ? <Icon name="check" className="h-5 w-5" strokeWidth={3} /> : <Icon name="bolt" className="h-4 w-4" />}
+        {saveLabel}
+      </button>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <button type="button" onClick={onEven} disabled={picks.length === 0} className="text-[13px] font-medium text-mute hover:text-ink disabled:opacity-30">
+          Even split
+        </button>
+        <div className="flex gap-3">
+          {dirty ? (
+            <button type="button" onClick={onReset} className="text-[13px] font-medium text-mute hover:text-ink">
+              Undo changes
+            </button>
+          ) : saved ? (
+            <button type="button" onClick={onShare} className="text-[13px] font-medium text-volt hover:text-ink">
+              Share card
+            </button>
+          ) : null}
+          <button type="button" onClick={onClear} disabled={picks.length === 0} className="text-[13px] font-medium text-mute hover:text-loss disabled:opacity-30">
+            Clear
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MobileBar({
+  slices,
+  remaining,
+  picks,
+  saveLabel,
+  canSave,
+  onSave,
+}: {
+  slices: RingSlice[];
+  remaining: number;
+  picks: number;
+  saveLabel: string;
+  canSave: boolean;
+  onSave: (origin: HTMLElement | null) => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line/70 bg-night/85 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl lg:hidden">
+      <div className="mx-auto flex max-w-xl items-center gap-3">
+        <PointsRing slices={slices} size={52}>
+          <span className={`numeral text-lg ${remaining === 0 ? "text-volt" : ""}`}>{remaining === 0 ? "✓" : remaining}</span>
+        </PointsRing>
+        <div className="min-w-0 flex-1 leading-tight">
+          <p className="font-display text-lg font-black uppercase">{remaining === 0 ? "Card is full" : `${remaining} left`}</p>
+          <p className="text-xs tabular-nums text-mute">{picks} {picks === 1 ? "pick" : "picks"}</p>
+        </div>
+        <button
+          ref={button}
+          type="button"
+          disabled={!canSave}
+          onClick={() => onSave(button.current)}
+          className={`btn-volt px-5 py-2.5 text-base ${saveLabel === "Picks saved" ? "!border !border-volt/50 !bg-volt/10 !text-volt !opacity-100" : ""}`}
+        >
+          {canSave ? "Lock in" : saveLabel === "Picks saved" ? (
+            <>
+              <Icon name="check" className="h-4 w-4" strokeWidth={3} /> Saved
+            </>
+          ) : (
+            "Save"
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Empty({ icon, title, body }: { icon: "shield" | "clock"; title: string; body: string }) {
+  return (
+    <div className="panel mt-10 flex flex-col items-center px-6 py-16 text-center">
+      <span className="grid h-14 w-14 place-items-center rounded-2xl border border-line bg-raised text-mute">
+        <Icon name={icon} className="h-6 w-6" />
+      </span>
+      <h2 className="mt-5 font-display text-4xl font-black uppercase">{title}</h2>
+      <p className="mt-2 max-w-md text-mute">{body}</p>
+    </div>
+  );
+}
+
+function BoardSkeleton() {
+  return (
+    <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="space-y-4">
+        {[0, 1, 2].map((key) => (
+          <div key={key} className="panel h-52 animate-pulse" />
+        ))}
+      </div>
+      <div className="hidden space-y-5 lg:block">
+        <div className="panel h-64 animate-pulse" />
+        <div className="panel h-80 animate-pulse" />
+      </div>
+    </div>
+  );
+}
+
+function byDay(games: GameView[]): [string, GameView[]][] {
+  const groups = new Map<string, GameView[]>();
+  const today = new Date();
+  for (const game of games) {
+    const date = new Date(game.gameStart);
+    const days = Math.round(
+      (new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() -
+        new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) /
+        86_400_000,
+    );
+    const label =
+      days === 0 ? "Today" : days === 1 ? "Tomorrow" : date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+    groups.set(label, [...(groups.get(label) ?? []), game]);
+  }
+  return [...groups.entries()];
+}

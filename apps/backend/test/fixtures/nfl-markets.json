@@ -1,0 +1,146 @@
+[
+ {
+  "conditionId": "0xd43898f7e10c30da1adf9c23c808fc8861ec7c0a53195e4a187c199a9b19f376",
+  "question": "Buccaneers vs. Cowboys",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Buccaneers\", \"Cowboys\"]",
+  "outcomePrices": "[\"0.195\", \"0.805\"]",
+  "clobTokenIds": "[\"41073895388163492044683513841262626450248745686629069268834561009386173172680\", \"66616602105135321479456151494379932980062039030841962258728108349184895983957\"]",
+  "negRisk": false,
+  "gameStartTime": "2026-10-09 00:15:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 131468.08928600003,
+  "events": [
+   {
+    "slug": "nfl-tb-dal-2026-10-09",
+    "title": "Buccaneers vs. Cowboys",
+    "volume": 277666.520213,
+    "volume24hr": 129030.670779
+   }
+  ],
+  "liquidityNum": 891270.9277,
+  "spread": 0.01,
+  "volume24hr": 60713.847024999995
+ },
+ {
+  "conditionId": "0xc2cf94d904ba94a2d446c7fcda06fb3e62f0b3708ab0d1519b2904e84a1fb96b",
+  "question": "Eagles vs. Jaguars",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Eagles\", \"Jaguars\"]",
+  "outcomePrices": "[\"0.235\", \"0.765\"]",
+  "clobTokenIds": "[\"10186989480552148019256953810076645337654417739483524090679152288705629993128\", \"79216258135316305711557803023672391620131317040612549629193559999300974564217\"]",
+  "negRisk": false,
+  "gameStartTime": "2026-10-11 13:30:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 80569.46866299998,
+  "events": [
+   {
+    "slug": "nfl-phi-jax-2026-10-11",
+    "title": "Eagles vs. Jaguars",
+    "volume": 140761.75402899997,
+    "volume24hr": 47876.467753
+   }
+  ],
+  "liquidityNum": 213543.5508,
+  "spread": 0.01,
+  "volume24hr": 27814.820168
+ },
+ {
+  "conditionId": "0x030b74606dc6d85673931a49594d9601a64ce8afdfe97e7cc7ffd4895864316c",
+  "question": "Bengals vs. Dolphins",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Bengals\", \"Dolphins\"]",
+  "outcomePrices": "[\"0.755\", \"0.245\"]",
+  "clobTokenIds": "[\"41905876170548774506175380064342152768124644274899585387710898492546678798735\", \"57336170125147476780002021256230413149492791736053764957264608039728379339097\"]",
+  "negRisk": false,
+  "gameStartTime": "2026-10-11 17:00:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 5024.186188999999,
+  "events": [
+   {
+    "slug": "nfl-cin-mia-2026-10-11",
+    "title": "Bengals vs. Dolphins",
+    "volume": 10636.177587999999,
+    "volume24hr": 5698.712683
+   }
+  ],
+  "liquidityNum": 109957.127,
+  "spread": 0.01,
+  "volume24hr": 906.512973
+ },
+ {
+  "conditionId": "0xfe12f4fdccaa16e65da0eed135d9fadee0b02d961f282633e21b98509a3b379d",
+  "question": "Vikings vs. Saints",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Vikings\", \"Saints\"]",
+  "outcomePrices": "[\"0.555\", \"0.445\"]",
+  "clobTokenIds": "[\"94048367403399334881233656921662234936525469614188690647625616709120931530626\", \"9297517315013739082436319150084076337140307479064617219481720364825913253841\"]",
+  "negRisk": false,
+  "gameStartTime": "2026-10-11 17:00:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 8096.690059000001,
+  "events": [
+   {
+    "slug": "nfl-min-no-2026-10-11",
+    "title": "Vikings vs. Saints",
+    "volume": 30998.8214,
+    "volume24hr": 16815.319631000002
+   }
+  ],
+  "liquidityNum": 123311.0798,
+  "spread": 0.01,
+  "volume24hr": 2282.0649960000005
+ },
+ {
+  "conditionId": "0x9439c48ded4ed27d043d8f6d027292a2260d7629f538a1caa8267d4f5c43f691",
+  "question": "Giants vs. Commanders",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Giants\", \"Commanders\"]",
+  "outcomePrices": "[\"0.375\", \"0.625\"]",
+  "clobTokenIds": "[\"27609249705459209781330629711573643123728845148921217801100488818279131286272\", \"114198524838144073073226441959533576879360039764482632285706050596068973760368\"]",
+  "negRisk": false,
+  "gameStartTime": "2026-10-11 17:00:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 6309.045748999998,
+  "events": [
+   {
+    "slug": "nfl-nyg-was-2026-10-11",
+    "title": "Giants vs. Commanders",
+    "volume": 18780.873972,
+    "volume24hr": 12503.407279
+   }
+  ],
+  "liquidityNum": 144800.7171,
+  "spread": 0.01,
+  "volume24hr": 123.911448
+ },
+ {
+  "conditionId": "0x625636ba175df2cf3d51809404716a52019cc7f4d96158225f755bd3eb15efff",
+  "question": "Raiders vs. Patriots",
+  "sportsMarketType": "moneyline",
+  "outcomes": "[\"Raiders\", \"Patriots\"]",
+  "outcomePrices": "[\"0.375\", \"0.625\"]",
+  "clobTokenIds": "[\"73681579503027371895785272741642527204423030110930733585908486253810456427894\", \"98346236258858495114024511207702029843871857298628858928602647328426022052347\"]",
+  "negRisk": false,
+  "gameStartTime": "2026-10-11 17:00:00+00",
+  "acceptingOrders": true,
+  "closed": false,
+  "volumeNum": 5024.956112999998,
+  "events": [
+   {
+    "slug": "nfl-lv-ne-2026-10-11",
+    "title": "Raiders vs. Patriots",
+    "volume": 17094.721317999996,
+    "volume24hr": 2150.221383
+   }
+  ],
+  "liquidityNum": 168117.3807,
+  "spread": 0.01,
+  "volume24hr": 1402.812229
+ }
+]

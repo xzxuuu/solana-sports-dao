@@ -22,15 +22,19 @@ pub enum DaoError {
     InvalidProof,
     #[msg("vote weight must be greater than zero")]
     ZeroWeight,
-    #[msg("previous proposal account is required when changing votes")]
-    MissingPreviousProposal,
+    #[msg("a ballot must split exactly 100 points across this round's proposals")]
+    BadAllocation,
+    #[msg("every proposal the ballot adds or removes points from must be passed in index order")]
+    MissingProposal,
+    #[msg("game index is out of range")]
+    BadGame,
     #[msg("proposal does not belong to this round")]
     BadProposalAccount,
     #[msg("round is not awaiting settlement")]
     NotExecuted,
     #[msg("round is not a settled win")]
     NotSettledWin,
-    #[msg("no new USDC has arrived in the dividend vault")]
+    #[msg("payout is zero or more than the unassigned USDC in the dividend vault")]
     ZeroPayout,
     #[msg("bridge deposit address is missing or invalid")]
     InvalidDeposit,
@@ -38,4 +42,8 @@ pub enum DaoError {
     ArithmeticOverflow,
     #[msg("voter token account does not match the governance mint")]
     BadTokenAccount,
+    #[msg("this round has no holder snapshot yet, so votes can't be weighed")]
+    SnapshotMissing,
+    #[msg("this round already has a tally, from on-chain ballots or an earlier record_tally")]
+    TallyLocked,
 }
