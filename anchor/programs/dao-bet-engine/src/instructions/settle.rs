@@ -2,7 +2,7 @@ use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token::{self, Mint, Token, TokenAccount, Transfer};
 
-use crate::constants::{BPS_DENOMINATOR, CONVICTION_FLOOR, MAX_FILLED_LINES, MAX_GAMES};
+use crate::constants::{BPS_DENOMINATOR, CONVICTION_FLOOR, MAX_FILLED_LINES, MAX_GAMES, TALLY_GRACE_SECONDS};
 use crate::error::DaoError;
 use crate::merkle::{leaf_hash, verify_proof};
 use crate::state::{BookLine, ClaimRecord, Proposal, Round, RoundStatus, Treasury};
@@ -40,6 +40,8 @@ pub fn execute_book(ctx: Context<ExecuteBook>) -> Result<()> {
     let fees_baseline = ctx.accounts.round.fees_baseline;
     let status = ctx.accounts.round.status;
     let total_weight = ctx.accounts.round.total_vote_weight;
+    let onchain_ballots = ctx.accounts.round.onchain_ballots;
+    let tallied = ctx.accounts.round.tallied;
     let current_round = ctx.accounts.treasury.current_round;
     let bet_bps = ctx.accounts.treasury.bet_bps;
     let max_bet = ctx.accounts.treasury.max_bet_lamports;
@@ -47,10 +49,15 @@ pub fn execute_book(ctx: Context<ExecuteBook>) -> Result<()> {
 
     require!(round_id == current_round, DaoError::RoundNotOpen);
     require!(status == RoundStatus::Open, DaoError::RoundNotOpen);
-    require!(
-        Clock::get()?.unix_timestamp >= end_ts,
-        DaoError::RoundNotEnded
-    );
+    let now = Clock::get()?.unix_timestamp;
+    require!(now >= end_ts, DaoError::RoundNotEnded);
+    // Signed-card rounds wait for their tally, so nobody can race the keeper and
+    // cancel the day by executing an empty round. After the grace period anyone
+    // may, so a dead keeper can't hold the treasury.
+    if !onchain_ballots {
+        let grace_over = now >= end_ts.checked_add(TALLY_GRACE_SECONDS).ok_or(DaoError::ArithmeticOverflow)?;
+        require!(tallied || grace_over, DaoError::TallyMissing);
+    }
     require!(
         ctx.remaining_accounts.len() == proposal_count as usize,
         DaoError::BadProposalAccount

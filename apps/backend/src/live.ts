@@ -116,8 +116,8 @@ export async function executeLiveBook(round: Round & { proposals: Proposal[] }):
 
 /** Post the signed cards' tally and their digest on chain, so execute_book bets what the cards said. */
 async function postTally(roundId: number, proposalCount: number): Promise<void> {
+  // A day with no cards still posts an (empty) tally: execute_book waits for one.
   const tally = await exactTally(prisma, roundId);
-  if (tally.totalWeight === 0n) return; // No cards: execute_book cancels the day.
   const cards = await prisma.card.findMany({ where: { roundId, signature: { not: null } } });
   const root = cardsDigest(cards.map((card) => ({ voter: card.voter, message: card.message ?? "", signature: card.signature ?? "" })));
   const votes = Array.from({ length: proposalCount }, (_, index) => tally.votes.get(index) ?? 0n);

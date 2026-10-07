@@ -22,7 +22,7 @@ pub struct OpenRound<'info> {
     pub system_program: Program<'info, System>,
 }
 
-pub fn open_round(ctx: Context<OpenRound>, round_id: u64) -> Result<()> {
+pub fn open_round(ctx: Context<OpenRound>, round_id: u64, onchain_ballots: bool) -> Result<()> {
     let treasury = &ctx.accounts.treasury;
     require!(round_id == treasury.current_round + 1, DaoError::RoundStillActive);
 
@@ -59,6 +59,8 @@ pub fn open_round(ctx: Context<OpenRound>, round_id: u64) -> Result<()> {
     round.fees_baseline = treasury.fee_cursor;
     round.total_vote_weight = 0;
     round.cards_root = [0u8; 32];
+    round.onchain_ballots = onchain_ballots;
+    round.tallied = false;
     round.bump = ctx.bumps.round;
 
     ctx.accounts.treasury.current_round = round_id;
@@ -89,7 +91,7 @@ pub fn set_snapshot_root(
     let round = &mut ctx.accounts.round;
     require!(round.id == ctx.accounts.treasury.current_round, DaoError::RoundNotOpen);
     require!(round.status == RoundStatus::Open, DaoError::RoundNotOpen);
-    require!(round.total_vote_weight == 0, DaoError::SnapshotLocked);
+    require!(round.total_vote_weight == 0 && !round.tallied, DaoError::SnapshotLocked);
     round.snapshot_root = snapshot_root;
     round.snapshot_supply = snapshot_supply;
     Ok(())

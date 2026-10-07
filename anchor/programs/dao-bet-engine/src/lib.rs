@@ -38,8 +38,8 @@ pub mod dao_bet_engine {
         instructions::admin::set_bridge_deposit(ctx, deposit)
     }
 
-    pub fn open_round(ctx: Context<OpenRound>, round_id: u64) -> Result<()> {
-        instructions::round::open_round(ctx, round_id)
+    pub fn open_round(ctx: Context<OpenRound>, round_id: u64, onchain_ballots: bool) -> Result<()> {
+        instructions::round::open_round(ctx, round_id, onchain_ballots)
     }
 
     pub fn set_snapshot_root(

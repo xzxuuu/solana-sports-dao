@@ -213,14 +213,16 @@ describe("dao-bet-engine", { timeout: 180_000, concurrency: 1 }, () => {
       hashLeaf(voterA.publicKey.toBytes(), 50n),
       hashLeaf(voterB.publicKey.toBytes(), 50n),
     ]);
-    await program.methods
-      .setSnapshotRoot(Array.from(tree.root), new BN(100))
-      .accountsPartial({ authority: payer.publicKey, treasury, round })
-      .rpc();
     const proposals: PublicKey[] = [];
     for (let index = 0; index < 4; index += 1) {
       proposals.push(await createProposal(program, payer.publicKey, treasury, round, 2, index, index >> 1));
     }
+    // No snapshot root yet: a production build has no fair way to weigh this vote.
+    await assert.rejects(vote(program, voterA, 2, ballot(4, { 0: 100 }), proposals, 50n, tree.proofs[0]), /SnapshotMissing/);
+    await program.methods
+      .setSnapshotRoot(Array.from(tree.root), new BN(100))
+      .accountsPartial({ authority: payer.publicKey, treasury, round })
+      .rpc();
     await vote(program, voterA, 2, ballot(4, { 0: 100 }), proposals, 50n, tree.proofs[0]);
     await vote(program, voterB, 2, ballot(4, { 1: 100 }), proposals, 50n, tree.proofs[1]);
     const opened = await program.account.round.fetch(round);
@@ -268,19 +270,18 @@ describe("dao-bet-engine", { timeout: 180_000, concurrency: 1 }, () => {
     assert.equal(executed.bookLen, 1);
     assert.equal(executed.book[0].stakeLamports.toNumber(), LAMPORTS_PER_SOL);
 
-    // Tomorrow's form opens before today's games have finished.
-    const tomorrow = await openRound(program, payer.publicKey, treasury, 4, round);
-    const unweighed = [
+    // Tomorrow's form opens before today's games have finished. It takes signed cards.
+    const tomorrow = await openRound(program, payer.publicKey, treasury, 4, round, false);
+    const sides = [
       await createProposal(program, payer.publicKey, treasury, tomorrow, 4, 0, 0),
       await createProposal(program, payer.publicKey, treasury, tomorrow, 4, 1, 0),
     ];
-    try {
-      // No snapshot root yet: a production build has no fair way to weigh this vote.
-      await vote(program, voterA, 4, ballot(2, { 0: 100 }), unweighed, 60n, tree.proofs[0]);
-      assert.fail("voting without a snapshot should fail");
-    } catch (error) {
-      assert.match(String(error), /SnapshotMissing/);
-    }
+    // In a signed-card round no holder can cast an on-chain ballot, which would otherwise block the card tally.
+    await program.methods
+      .setSnapshotRoot(Array.from(tree.root), new BN(100))
+      .accountsPartial({ authority: payer.publicKey, treasury, round: tomorrow })
+      .rpc();
+    await assert.rejects(vote(program, voterA, 4, ballot(2, { 0: 100 }), sides, 60n, tree.proofs[0]), /BallotsOffChain/);
 
     const payout = 400_000n;
     try {
@@ -339,6 +340,11 @@ describe("dao-bet-engine", { timeout: 180_000, concurrency: 1 }, () => {
       .rpc();
     await waitUntil(connection, (await program.account.round.fetch(round)).endTs.toNumber());
 
+    // Racing the keeper with an early execute can't cancel the day.
+    await assert.rejects(
+      program.methods.executeBook().accountsPartial({ treasury, round, bridgeDestination: bridge.publicKey }).remainingAccounts(proposals.map(meta)).rpc(),
+      /TallyMissing/,
+    );
     await assert.rejects(record([700, 300], 10, outsider), /ConstraintHasOne|has_one|2001/, "only the authority posts a tally");
     // Ten units of weight spend exactly 1 000 points; anything else is a forged tally.
     await assert.rejects(record([700, 301], 10), /BadAllocation/);
@@ -370,6 +376,19 @@ describe("dao-bet-engine", { timeout: 180_000, concurrency: 1 }, () => {
     assert.deepEqual(executed.status, { executed: {} });
     assert.deepEqual(executed.book.slice(0, executed.bookLen).map((line) => line.proposalIndex), [0]);
     assert.equal(executed.stakeLamports.toNumber(), LAMPORTS_PER_SOL);
+  });
+
+  it("closes a signed-card day nobody picked with an empty tally", async () => {
+    const round = await openRound(program, payer.publicKey, treasury, 5, roundPda(program.programId, 4), false);
+    await waitUntil(connection, (await program.account.round.fetch(round)).endTs.toNumber());
+    await assert.rejects(
+      program.methods.recordTally([], new BN(1), Array.from(Buffer.alloc(32))).accountsPartial({ authority: payer.publicKey, treasury, round }).rpc(),
+      /BadAllocation/,
+      "weight with no points is a forged tally",
+    );
+    await program.methods.recordTally([], new BN(0), Array.from(Buffer.alloc(32))).accountsPartial({ authority: payer.publicKey, treasury, round }).rpc();
+    await program.methods.executeBook().accountsPartial({ treasury, round, bridgeDestination: bridge.publicKey }).rpc();
+    assert.deepEqual((await program.account.round.fetch(round)).status, { cancelled: {} });
   });
 });
 
@@ -423,10 +442,11 @@ async function openRound(
   treasury: PublicKey,
   id: number,
   previousRound: PublicKey | null,
+  onchainBallots = true,
 ) {
   const round = roundPda(program.programId, id);
   await program.methods
-    .openRound(new BN(id))
+    .openRound(new BN(id), onchainBallots)
     .accountsPartial({
       authority,
       treasury,

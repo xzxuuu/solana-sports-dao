@@ -22,7 +22,8 @@ pub struct RecordTally<'info> {
 /// `votes[i]` is the sum over cards of snapshot weight times the points that
 /// card gave proposal `i`; every card spends exactly 100 points, so the votes
 /// must add up to `total_weight * 100`. `cards_root` commits to the published
-/// set of signed cards so anyone can recompute this tally. Remaining accounts
+/// set of signed cards so anyone can recompute this tally. A day with no cards
+/// posts an empty tally (zero weight, zero votes). Remaining accounts
 /// are every proposal in index order, writable. Afterwards `execute_book`
 /// applies the same rule it applies to on-chain ballots.
 pub fn record_tally<'info>(
@@ -35,9 +36,9 @@ pub fn record_tally<'info>(
     require!(round.id == ctx.accounts.treasury.current_round, DaoError::RoundNotOpen);
     require!(round.status == RoundStatus::Open, DaoError::RoundNotOpen);
     require!(Clock::get()?.unix_timestamp >= round.end_ts, DaoError::RoundNotEnded);
-    // One tally per round, and never on top of ballots cast on chain.
-    require!(round.total_vote_weight == 0, DaoError::TallyLocked);
-    require!(total_weight > 0, DaoError::ZeroWeight);
+    require!(!round.onchain_ballots, DaoError::BallotsOnChain);
+    // One tally per round.
+    require!(!round.tallied && round.total_vote_weight == 0, DaoError::TallyLocked);
     require!(votes.len() == round.proposal_count as usize, DaoError::BadAllocation);
     require!(
         ctx.remaining_accounts.len() == round.proposal_count as usize,
@@ -71,5 +72,6 @@ pub fn record_tally<'info>(
 
     round.total_vote_weight = total_weight;
     round.cards_root = cards_root;
+    round.tallied = true;
     Ok(())
 }

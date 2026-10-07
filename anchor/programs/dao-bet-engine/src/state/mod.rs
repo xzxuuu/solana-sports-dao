@@ -64,6 +64,11 @@ pub struct Round {
     /// SHA-256 over the published signed cards when the tally came from `record_tally`.
     /// All zeros when ballots were cast on chain with `cast_vote`.
     pub cards_root: [u8; 32],
+    /// How this round takes ballots, fixed at open: `cast_vote` on chain, or signed
+    /// cards posted by `record_tally`. Never both, so neither path can block the other.
+    pub onchain_ballots: bool,
+    /// Set once `record_tally` has posted the cards (even an empty tally).
+    pub tallied: bool,
     pub bump: u8,
 }
 

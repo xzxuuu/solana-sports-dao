@@ -78,11 +78,12 @@ export async function fetchOnChainRound(roundId: number): Promise<OnChainRound |
   return accounts(program).round.fetchNullable(roundPda(program.programId, roundId));
 }
 
-export async function openOnChainRound(roundId: number): Promise<void> {
+/** Open a round. The app takes signed cards; `onchainBallots` switches the round to `cast_vote` instead. */
+export async function openOnChainRound(roundId: number, onchainBallots = false): Promise<void> {
   const { program, authority } = requireEngine();
   const programId = program.programId;
   await program.methods
-    .openRound(new BN(roundId))
+    .openRound(new BN(roundId), onchainBallots)
     .accountsPartial({
       authority: authority.publicKey,
       treasury: treasuryPda(programId),

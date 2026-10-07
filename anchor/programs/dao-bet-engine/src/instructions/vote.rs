@@ -50,6 +50,7 @@ pub fn cast_vote<'info>(
     let round = &mut ctx.accounts.round;
     require!(round.id == round_id, DaoError::RoundNotOpen);
     require!(round.status == RoundStatus::Open, DaoError::RoundNotOpen);
+    require!(round.onchain_ballots, DaoError::BallotsOffChain);
     require!(
         Clock::get()?.unix_timestamp < round.end_ts,
         DaoError::VotingClosed

@@ -46,4 +46,10 @@ pub enum DaoError {
     SnapshotMissing,
     #[msg("this round already has a tally, from on-chain ballots or an earlier record_tally")]
     TallyLocked,
+    #[msg("this round takes ballots on chain with cast_vote, not as signed cards")]
+    BallotsOnChain,
+    #[msg("this round takes signed cards through record_tally, not on-chain ballots")]
+    BallotsOffChain,
+    #[msg("the signed-card tally hasn't been posted yet")]
+    TallyMissing,
 }

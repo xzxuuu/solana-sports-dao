@@ -93,7 +93,8 @@ describe("live keeper on a local validator", { skip, concurrency: false, timeout
     assert.ok(holders);
     assert.equal(holders.supply, 1000n);
 
-    await keeper.openOnChainRound(1);
+    // This round exercises the trustless on-chain ballot path.
+    await keeper.openOnChainRound(1, true);
     await keeper.setSnapshotRootOnChain(1, holders.root, holders.supply);
     // Two games, two sides each. Calling twice must not duplicate anything.
     const slate = [0, 1, 2, 3].map((index) => ({ index, game: index >> 1, conditionId: (index >> 1).toString(16).padStart(64, "0"), outcomeIndex: index & 1 }));

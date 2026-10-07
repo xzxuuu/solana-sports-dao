@@ -29,3 +29,6 @@ pub const BALLOT_POINTS: u64 = 100;
 pub const CONVICTION_FLOOR: u64 = 15;
 /// The daily stake is split across at most this many sides.
 pub const MAX_FILLED_LINES: usize = 3;
+/// In signed-card rounds, how long after the close anyone may cancel a round whose
+/// tally never arrived, so a dead keeper can't hold the treasury forever.
+pub const TALLY_GRACE_SECONDS: i64 = 6 * 60 * 60;

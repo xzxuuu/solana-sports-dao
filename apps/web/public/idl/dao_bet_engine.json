@@ -1120,6 +1120,10 @@
         {
           "name": "round_id",
           "type": "u64"
+        },
+        {
+          "name": "onchain_ballots",
+          "type": "bool"
         }
       ]
     },
@@ -1516,6 +1520,21 @@
       "code": 6021,
       "name": "TallyLocked",
       "msg": "this round already has a tally, from on-chain ballots or an earlier record_tally"
+    },
+    {
+      "code": 6022,
+      "name": "BallotsOnChain",
+      "msg": "this round takes ballots on chain with cast_vote, not as signed cards"
+    },
+    {
+      "code": 6023,
+      "name": "BallotsOffChain",
+      "msg": "this round takes signed cards through record_tally, not on-chain ballots"
+    },
+    {
+      "code": 6024,
+      "name": "TallyMissing",
+      "msg": "the signed-card tally hasn't been posted yet"
     }
   ],
   "types": [
@@ -1725,6 +1744,21 @@
                 32
               ]
             }
+          },
+          {
+            "name": "onchain_ballots",
+            "docs": [
+              "How this round takes ballots, fixed at open: `cast_vote` on chain, or signed",
+              "cards posted by `record_tally`. Never both, so neither path can block the other."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "tallied",
+            "docs": [
+              "Set once `record_tally` has posted the cards (even an empty tally)."
+            ],
+            "type": "bool"
           },
           {
             "name": "bump",
