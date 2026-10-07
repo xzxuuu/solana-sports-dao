@@ -208,8 +208,14 @@ describe("api", { skip, concurrency: false }, () => {
     assert.equal(round.stakeUsdc, "100000000");
     const stakeSum = round.bets.reduce((sum: bigint, bet: { stakeUsdc: string }) => sum + BigInt(bet.stakeUsdc), 0n);
     assert.equal(stakeSum, 100_000_000n);
-    // Each line's payout truncates to whole base units.
-    assert.ok(250_000_000n - BigInt(round.payoutUsdc) <= 2n, round.payoutUsdc);
+    // Both lines won at 40¢, so $100 came back as $250 (less a unit or two of truncation).
+    const returned = round.bets.reduce((sum: bigint, bet: { payoutUsdc: string }) => sum + BigInt(bet.payoutUsdc), 0n);
+    assert.ok(250_000_000n - returned <= 2n, String(returned));
+    // Holders get 90% of the winnings; the other 10% goes back to the treasury.
+    const settled = await prisma.round.findUniqueOrThrow({ where: { id: 1 } });
+    assert.equal(BigInt(settled.payoutUsdc) + BigInt(settled.carryOutUsdc), returned);
+    // Split line by line, so the total can sit a unit under 90% of the sum.
+    assert.ok((returned * 9n) / 10n - BigInt(settled.payoutUsdc) <= 2n, settled.payoutUsdc);
     assert.deepEqual(round.proposals.map((proposal: { result: string }) => proposal.result), ["won", "lost", "won", "lost", "void", "void"]);
 
     const { rows } = (await call(`/leaderboard?voter=${C}`)).json;
@@ -231,18 +237,29 @@ describe("api", { skip, concurrency: false }, () => {
       [treasury.days[0].roundId, treasury.days[0].lines, treasury.days[0].won, treasury.days[0].lost, treasury.days[0].pending],
       [1, 2, 2, 0, 0],
     );
-    assert.equal(treasury.days[0].returnedUsdc, round.payoutUsdc);
+    assert.equal(treasury.days[0].returnedUsdc, returned.toString());
     assert.equal(treasury.totals.stakedUsdc, "100000000");
-    assert.equal(treasury.totals.returnedUsdc, round.payoutUsdc);
-    // Practice cards aren't wallets, so nobody earns the sharp pot and holders get it all.
-    assert.equal(treasury.totals.toSharpUsdc, "0");
-    assert.equal(treasury.totals.toHoldersUsdc, round.payoutUsdc);
+    assert.equal(treasury.totals.returnedUsdc, returned.toString());
+    assert.equal(treasury.totals.toHoldersUsdc, settled.payoutUsdc);
+    assert.equal(treasury.totals.toTreasuryUsdc, settled.carryOutUsdc);
     assert.deepEqual([treasury.totals.winningDays, treasury.totals.gradedDays], [1, 1]);
     assert.equal(treasury.totals.avgWinMultiple, 2.5);
     assert.deepEqual(
       treasury.sports.map((row: { sport: string; won: number }) => [row.sport, row.won]),
       [["nfl", 2]],
     );
+
+    // The treasury's 10% rides on the next day that closes, on top of that day's fees.
+    // (The tick already opened round 2, with no games, so the next real day here is round 3.)
+    await seedRound(3, 2, new Date(Date.now() + HOUR));
+    await call("/ballot", { voter: A, allocations: { 0: 100 } });
+    await prisma.round.update({ where: { id: 3 }, data: { endTs: new Date(Date.now() - 1000) } });
+    await tick();
+    const next = await prisma.round.findUniqueOrThrow({ where: { id: 3 }, include: { bets: true } });
+    assert.equal(next.carryInUsdc, settled.carryOutUsdc);
+    assert.equal(BigInt(next.stakeUsdc), 100_000_000n + BigInt(settled.carryOutUsdc));
+    assert.equal(next.bets.reduce((sum, bet) => sum + BigInt(bet.stakeUsdc), 0n), BigInt(next.stakeUsdc));
+    assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 1 } })).carriedIntoId, 3, "and is picked up only once");
   });
 
   it("leaves games that already started out of a late close", async () => {
@@ -287,7 +304,9 @@ describe("api", { skip, concurrency: false }, () => {
     await tick();
     const round = (await call("/rounds/1")).json;
     assert.equal(round.status, "settled");
-    assert.equal(round.payoutUsdc, moved.stakeUsdc, "only the skipped line's stake comes back");
+    // No line won, so holders get nothing; the skipped line's stake goes back to the treasury.
+    assert.equal(round.payoutUsdc, "0");
+    assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 1 } })).carryOutUsdc, moved.stakeUsdc);
     const { days } = (await call("/treasury")).json;
     assert.deepEqual([days[0].won, days[0].lost, days[0].skipped], [0, 1, 1]);
   });
@@ -391,7 +410,7 @@ describe("api", { skip, concurrency: false }, () => {
       assert.equal((await call("/voter/name", { ...signed, name: "Other Name" })).status, 401);
     });
 
-    it("pays 90% to holders and the sharp pot to the picker who called it", async () => {
+    it("pays holders 90% of the winnings by balance, pickers and non-pickers alike", async () => {
       await seedSnapshot();
       await call("/ballot", card(minnow, { "0": 100 }));
       await prisma.round.update({ where: { id: 1 }, data: { endTs: new Date(Date.now() - 1000) } });
@@ -400,18 +419,19 @@ describe("api", { skip, concurrency: false }, () => {
       resolved.set(cid(100), ["1", "0"]);
       resolved.set(cid(101), ["1", "0"]);
       await tick();
-      const round = await prisma.round.findUniqueOrThrow({ where: { id: 1 } });
+      const round = await prisma.round.findUniqueOrThrow({ where: { id: 1 }, include: { bets: true } });
       assert.equal(round.status, "settled");
+      const returned = round.bets.reduce((sum, bet) => sum + BigInt(bet.payoutUsdc), 0n);
       const payout = BigInt(round.payoutUsdc);
+      assert.ok((returned * 9n) / 10n - payout <= 2n, String(payout));
       const whaleClaim = BigInt((await call(`/claim?wallet=${whale.publicKey.toBase58()}`)).json.claimableUsdc);
       const minnowClaim = BigInt((await call(`/claim?wallet=${minnow.publicKey.toBase58()}`)).json.claimableUsdc);
       assert.equal(whaleClaim + minnowClaim, payout);
-      // Whale: 75% of the holders' 90%. Minnow: 25% of 90%, plus the whole 10% sharp pot.
-      assert.ok(whaleClaim - (payout * 675n) / 1000n <= 1n && (payout * 675n) / 1000n - whaleClaim <= 1n, String(whaleClaim));
-      assert.ok(minnowClaim - (payout * 325n) / 1000n <= 1n && (payout * 325n) / 1000n - minnowClaim <= 1n, String(minnowClaim));
+      // The whale didn't pick and the minnow did; each gets exactly their 75% / 25% of the balance.
+      assert.ok(whaleClaim - (payout * 3n) / 4n <= 1n && (payout * 3n) / 4n - whaleClaim <= 1n, String(whaleClaim));
+      assert.ok(minnowClaim - payout / 4n <= 1n && payout / 4n - minnowClaim <= 1n, String(minnowClaim));
       const { totals } = (await call("/treasury")).json;
-      assert.equal(BigInt(totals.toSharpUsdc), (payout * 1000n) / 10_000n);
-      assert.equal(BigInt(totals.toHoldersUsdc) + BigInt(totals.toSharpUsdc), payout);
+      assert.equal(BigInt(totals.toHoldersUsdc) + BigInt(totals.toTreasuryUsdc), returned);
     });
   });
 

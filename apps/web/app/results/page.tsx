@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { LeaderRow, RoundView, StatsView } from "@dao-bet/shared";
+import type { LeaderRow, MeView, RoundView, StatsView } from "@dao-bet/shared";
 import { CountUp } from "../../components/CountUp";
 import { Icon } from "../../components/Icon";
 import { Leaderboard } from "../../components/Leaderboard";
+import { MyPicks } from "../../components/MyPicks";
 import { Figure, PageHeader } from "../../components/PageHeader";
 import { PnlChart, type PnlPoint } from "../../components/PnlChart";
 import { RoundCard } from "../../components/RoundCard";
 import { api } from "../../lib/api";
 import { money, shortDate, usdc } from "../../lib/format";
+import { useCurrentRound } from "../../lib/useRound";
 import { useVoter } from "../../lib/voter";
 
 export default function ResultsPage() {
@@ -19,6 +21,16 @@ export default function ResultsPage() {
   const [board, setBoard] = useState<{ rows: LeaderRow[]; you: LeaderRow | null }>({ rows: [], you: null });
   const [error, setError] = useState("");
   const { voter } = useVoter();
+  const { round: current } = useCurrentRound();
+  const [me, setMe] = useState<MeView | null>(null);
+
+  useEffect(() => {
+    if (!voter) return;
+    api
+      .me(voter)
+      .then(setMe)
+      .catch(() => setMe(null));
+  }, [voter]);
 
   useEffect(() => {
     Promise.all([api.rounds(30), api.stats()])
@@ -37,6 +49,8 @@ export default function ResultsPage() {
       .catch(() => undefined);
   }, [voter]);
 
+  // Today's open round leads the list, so a day in progress is never missing.
+  const listed = rounds && current?.status === "open" && !rounds.some((round) => round.roundId === current.roundId) ? [current, ...rounds] : rounds;
   const staked = stats ? usdc(stats.stakedUsdc) : 0;
   const paid = stats ? usdc(stats.paidUsdc) : 0;
   const net = paid - staked;
@@ -78,20 +92,25 @@ export default function ResultsPage() {
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
         <section className="space-y-5">
-          {rounds === null && !error ? (
+          {me ? (
+            <div className="space-y-3">
+              <h2 className="font-display text-xl font-black uppercase tracking-wide text-mute">Your picks</h2>
+              <MyPicks rounds={me.rounds.slice(0, 3)} />
+            </div>
+          ) : null}
+          <h2 className="pt-2 font-display text-xl font-black uppercase tracking-wide text-mute">Every day</h2>
+          {listed === null && !error ? (
             [0, 1].map((key) => <div key={key} className="panel h-72 animate-pulse" />)
-          ) : rounds && rounds.length === 0 ? (
+          ) : listed && listed.length === 0 ? (
             <div className="panel flex flex-col items-center px-6 py-16 text-center">
-              <h2 className="font-display text-4xl font-black uppercase">Day one is still open</h2>
-              <p className="mt-2 max-w-md text-mute">
-                Results show up here once the first slate locks and its games finish. Every pick you make now counts toward the leaderboard.
-              </p>
+              <h2 className="font-display text-4xl font-black uppercase">No slate yet</h2>
+              <p className="mt-2 max-w-md text-mute">The first slate is being drawn. Once it&apos;s up, every day shows here from the moment it opens.</p>
               <Link href="/board" className="btn-volt mt-6">
                 Make picks <Icon name="arrow" className="h-4 w-4" />
               </Link>
             </div>
           ) : (
-            rounds?.map((round) => <RoundCard key={round.roundId} round={round} />)
+            listed?.map((round) => <RoundCard key={round.roundId} round={round} />)
           )}
         </section>
         <aside className="lg:sticky lg:top-24">

@@ -258,6 +258,7 @@ export default function BoardPage() {
                       <GameCard
                         game={game}
                         crowd={crowd}
+                        pickers={round.voters}
                         points={mine}
                         selected={selectedSide(game)}
                         remaining={remaining}
@@ -331,6 +332,10 @@ function Masthead({ round, name }: { round: RoundView | null; name: string }) {
       <Link href="/docs#rule" className="text-ink underline decoration-line underline-offset-4 hover:decoration-volt">
         how the bet is built
       </Link>
+      <span className="mt-2 block text-sm">
+        Lines are Polymarket&apos;s live prices. Picking here doesn&apos;t move them; the room only buys just before each game. The edge is
+        where the <span className="text-flare">room</span> and the <span className="text-ice">market</span> disagree.
+      </span>
     </PageHeader>
   );
 }

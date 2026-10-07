@@ -48,7 +48,7 @@ export default function DocsPage() {
                 [`Hold ${BRAND.ticker}`, "Holding the token is your seat at the table and your share of every win."],
                 ["Call the slate", `Each day you get 100 points to spread across up to ${MAX_GAMES} games. Signing your card is free.`],
                 ["The locks get bet", `The crowd's ${MAX_FILLED_LINES} surest calls take that day's trading fees as a stake on Polymarket.`],
-                ["Collect on wins", "Winnings come back as USDC. 90% goes to every holder, 10% to the day's sharpest pickers."],
+                ["Collect on wins", "Winnings come back as USDC. 90% goes to every holder, pickers included. 10% goes back into the pot."],
               ].map(([title, body], index) => (
                 <li key={title} className="bg-surface p-6">
                   <p className="numeral text-base text-volt">0{index + 1}</p>
@@ -156,23 +156,24 @@ export default function DocsPage() {
                 <p className="numeral text-6xl leading-none text-volt">90%</p>
                 <p className="mt-3 font-display text-2xl font-black uppercase leading-none">Every holder</p>
                 <p className="mt-2 text-sm leading-relaxed text-mute">
-                  Split by snapshot balance, whether or not you picked. Forget a day and you still collect.
+                  Split by each wallet&apos;s weight for the day, whether or not it picked. Pickers are holders, so they&apos;re paid the same way.
+                  Forget a day and you still collect.
                 </p>
               </div>
               <div className="bg-surface p-6">
-                <p className="numeral text-6xl leading-none">10%</p>
-                <p className="mt-3 font-display text-2xl font-black uppercase leading-none">The sharp pot</p>
-                <p className="mt-2 text-sm leading-relaxed text-mute">For that day&apos;s pickers, by balance times how well their card did.</p>
+                <p className="numeral text-6xl leading-none text-ice">10%</p>
+                <p className="mt-3 font-display text-2xl font-black uppercase leading-none">Back in the pot</p>
+                <p className="mt-2 text-sm leading-relaxed text-mute">Stays in the treasury and rides on the next day&apos;s bet, on top of that day&apos;s fees.</p>
               </div>
             </div>
             <p className="mt-6">
-              A card scores on every side it backed that won, worth its points times the odds at the close. Backing a 25¢ underdog that wins
-              counts four times its points; a 50¢ winner counts twice. Losers score nothing, but the 100-point budget means every point on a loser
-              is a point not on a winner. If nobody&apos;s card hit, the sharp pot goes to holders too.
+              The split applies to what winning lines pay back. Money that comes back without a win, from a pushed game or a line that sat out
+              because its price moved, all goes back to the treasury for the next day. A losing day pays nothing and costs holders nothing: only that
+              day&apos;s fees were at stake.
             </p>
             <p>
-              Winnings are paid in USDC on Solana. Claims never expire and stack across days. A losing day pays nothing and costs holders
-              nothing: only that day&apos;s fees were at stake.
+              Picking pays in influence and standing, not a separate cut: your card shapes what the room bets, and every card is scored on the
+              leaderboard at the lock price. Winnings are paid in USDC on Solana. Claims never expire and stack across days.
             </p>
           </Section>
 
@@ -221,7 +222,7 @@ export default function DocsPage() {
 }
 
 const FAQ: [string, React.ReactNode][] = [
-  ["Do I have to pick every day?", <p key="a">No. Holding is enough to collect 90% of your share. Picking adds the sharp pot and gives you a say in what gets bet.</p>],
+  ["Do I have to pick every day?", <p key="a">No. Holding is enough to collect your full share of every win. Picking gives you a say in what gets bet and a place on the leaderboard.</p>],
   [
     "Can I pick any game I want?",
     <p key="a">

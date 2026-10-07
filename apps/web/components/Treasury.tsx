@@ -54,7 +54,7 @@ export function TreasuryPanel({ treasury }: { treasury: TreasuryView | null }) {
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Reveal className="panel p-5 sm:p-6" delay={0}>
           <h3 className="font-display text-2xl font-black uppercase">Where wins went</h3>
-          <SplitCard toHolders={totals ? usdc(totals.toHoldersUsdc) : 0} toSharp={totals ? usdc(totals.toSharpUsdc) : 0} />
+          <SplitCard toHolders={totals ? usdc(totals.toHoldersUsdc) : 0} toTreasury={totals ? usdc(totals.toTreasuryUsdc) : 0} />
         </Reveal>
         <Reveal className="panel p-5 sm:p-6" delay={90}>
           <h3 className="font-display text-2xl font-black uppercase">The record</h3>
@@ -219,8 +219,8 @@ function DayChart({ days }: { days: TreasuryDay[] }) {
   );
 }
 
-function SplitCard({ toHolders, toSharp }: { toHolders: number; toSharp: number }) {
-  const total = toHolders + toSharp;
+function SplitCard({ toHolders, toTreasury }: { toHolders: number; toTreasury: number }) {
+  const total = toHolders + toTreasury;
   const holderShare = total > 0 ? (toHolders / total) * 100 : 90;
   return (
     <div className="mt-5 flex items-center gap-5">
@@ -228,12 +228,12 @@ function SplitCard({ toHolders, toSharp }: { toHolders: number; toSharp: number 
         size={128}
         slices={[
           { key: "holders", value: holderShare, color: "rgb(var(--volt))", label: "Holders" },
-          { key: "sharp", value: 100 - holderShare, color: "rgb(var(--gold))", label: "Sharp pot" },
+          { key: "treasury", value: 100 - holderShare, color: "rgb(var(--ice))", label: "Back to the treasury" },
         ]}
       >
         <div>
           <p className="numeral text-2xl leading-none">{total > 0 ? money(total, { cents: false }) : "90/10"}</p>
-          <p className="text-[11px] text-mute">{total > 0 ? "paid out" : "the split"}</p>
+          <p className="text-[11px] text-mute">{total > 0 ? "came back" : "the split"}</p>
         </div>
       </PointsRing>
       <ul className="flex-1 space-y-3 text-sm">
@@ -245,9 +245,9 @@ function SplitCard({ toHolders, toSharp }: { toHolders: number; toSharp: number 
         </li>
         <li>
           <p className="flex items-center gap-2 text-mute">
-            <span className="h-2.5 w-2.5 rounded-full bg-gold" /> Sharp pot
+            <span className="h-2.5 w-2.5 rounded-full bg-ice" /> Back to the treasury
           </p>
-          <p className="numeral text-2xl">{total > 0 ? money(toSharp, { cents: false }) : "10%"}</p>
+          <p className="numeral text-2xl">{total > 0 ? money(toTreasury, { cents: false }) : "10%"}</p>
         </li>
       </ul>
     </div>

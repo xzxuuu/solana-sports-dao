@@ -2,7 +2,7 @@
 
 import type { GameView, ProposalView } from "@dao-bet/shared";
 import { readable } from "../lib/color";
-import { chance, conviction, kickoff, multiplier } from "../lib/format";
+import { americanOdds, chance, conviction, kickoff, multiplier, priceMove } from "../lib/format";
 import { Icon } from "./Icon";
 import { TeamBadge } from "./TeamBadge";
 
@@ -11,6 +11,7 @@ const STEP = 5;
 export function GameCard({
   game,
   crowd,
+  pickers,
   points,
   selected,
   remaining,
@@ -21,6 +22,8 @@ export function GameCard({
   game: GameView;
   /** Projected crowd percent per side index. */
   crowd: Map<number, number>;
+  /** How many cards are in. The room's lean only means something once a few people have picked. */
+  pickers: number;
   /** Your points per side index. */
   points: Record<string, number>;
   /** Side index you're backing in this game, if any. */
@@ -48,17 +51,17 @@ export function GameCard({
       </div>
 
       <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-stretch gap-2 sm:gap-3">
-        <Side side={home} crowd={crowd.get(home.index) ?? 0} active={selected === home.index} points={points[String(home.index)] ?? 0} locked={locked} onSelect={onSelect} align="left" />
+        <Side side={home} rival={away} crowd={crowd.get(home.index) ?? 0} active={selected === home.index} points={points[String(home.index)] ?? 0} locked={locked} onSelect={onSelect} align="left" />
         <div className="flex flex-col items-center justify-center">
           <span className="text-xs text-mute">vs</span>
         </div>
-        <Side side={away} crowd={crowd.get(away.index) ?? 0} active={selected === away.index} points={points[String(away.index)] ?? 0} locked={locked} onSelect={onSelect} align="right" />
+        <Side side={away} rival={home} crowd={crowd.get(away.index) ?? 0} active={selected === away.index} points={points[String(away.index)] ?? 0} locked={locked} onSelect={onSelect} align="right" />
       </div>
 
-      <CrowdSplit home={home} away={away} crowd={crowd} />
+      <Lines home={home} away={away} crowd={crowd} pickers={pickers} />
 
       {chosen && !locked ? (
-        <div className="mt-4 flex flex-col items-center gap-3 border-t border-line pt-4 sm:flex-row">
+        <div className="mt-4 flex flex-col items-center gap-3 border-t border-line pt-4 sm:flex-row sm:flex-wrap">
           <div className="flex items-center gap-2">
             <StepButton label={`Take ${STEP} points off ${chosen.team}`} icon="minus" disabled={mine <= 0} onClick={() => onPoints(chosen.index, mine - STEP)} />
             <div className="w-[4.5rem] text-center">
@@ -82,6 +85,11 @@ export function GameCard({
               Clear
             </QuickChip>
           </div>
+          <p className="w-full text-center text-xs leading-relaxed text-mute sm:basis-full sm:text-left">
+            {chosen.price >= 0.5
+              ? `${chosen.team} are favored: the market gives them ${chance(chosen.price)}. A win pays ${multiplier(chosen.price)}, so a lot of points here earns a little.`
+              : `${chosen.team} are the underdog at ${chance(chosen.price)}. A win pays ${multiplier(chosen.price)}, but the market expects them to lose ${chance(1 - chosen.price)} of the time. Back them if you think it's wrong.`}
+          </p>
         </div>
       ) : null}
     </article>
@@ -90,6 +98,7 @@ export function GameCard({
 
 function Side({
   side,
+  rival,
   crowd,
   active,
   points,
@@ -98,6 +107,7 @@ function Side({
   align,
 }: {
   side: ProposalView;
+  rival: ProposalView;
   crowd: number;
   active: boolean;
   points: number;
@@ -106,13 +116,15 @@ function Side({
   align: "left" | "right";
 }) {
   const tint = readable(side.teamColor);
+  const role = side.price > rival.price ? "fav" : side.price < rival.price ? "dog" : "even";
+  const moved = priceMove(side.price, side.openPrice);
   return (
     <button
       type="button"
       disabled={locked}
       onClick={() => onSelect(side.index)}
       aria-pressed={active}
-      aria-label={`Back ${side.team} over ${side.opponent}. Market gives ${chance(side.price)}${points > 0 ? `. Your points: ${points}` : ""}${crowd > 0 ? `. Crowd: ${crowd.toFixed(0)}%` : ""}`}
+      aria-label={`Back ${side.team} over ${side.opponent}. ${role === "fav" ? "Favorite" : role === "dog" ? "Underdog" : "Even"}, market gives ${chance(side.price)}, pays ${multiplier(side.price)}${points > 0 ? `. Your points: ${points}` : ""}${crowd > 0 ? `. Crowd: ${crowd.toFixed(0)}%` : ""}`}
       className={`group relative flex flex-col gap-3 rounded-xl border p-3 text-left transition sm:flex-row sm:items-center ${
         align === "right" ? "items-end text-right sm:flex-row-reverse" : "items-start"
       } ${active ? "" : "border-line/70 hover:border-mute/50 hover:bg-raised/40"}`}
@@ -121,10 +133,23 @@ function Side({
       <TeamBadge logo={side.teamLogo} abbr={side.teamAbbr} color={side.teamColor} size="lg" />
       <div className={`min-w-0 ${align === "right" ? "sm:text-right" : ""}`}>
         <div className="truncate font-display text-2xl font-black uppercase leading-none sm:text-[28px]">{side.team}</div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-mute" style={{ justifyContent: align === "right" ? "flex-end" : undefined }}>
-          {side.teamRecord ? <span>{side.teamRecord}</span> : null}
-          <span className="text-ice">{chance(side.price)}</span>
-          <span>pays {multiplier(side.price)}</span>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" style={{ justifyContent: align === "right" ? "flex-end" : undefined }}>
+          <span
+            className={`rounded px-1.5 py-0.5 font-display text-[13px] font-black uppercase tracking-wide tabular-nums ${
+              role === "fav" ? "bg-ice/15 text-ice" : role === "dog" ? "bg-gold/15 text-gold" : "bg-raised text-mute"
+            }`}
+          >
+            {role === "fav" ? "Fav" : role === "dog" ? "Dog" : "Even"} {americanOdds(side.price)}
+          </span>
+          {moved ? (
+            <span className={`text-[11px] font-semibold tabular-nums ${side.price > side.openPrice ? "text-volt" : "text-loss"}`} title="Since the slate opened">
+              {moved}
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-1 text-xs tabular-nums text-mute">
+          {chance(side.price)} to win · pays {multiplier(side.price)}
+          {side.teamRecord ? <span className="hidden sm:inline"> · {side.teamRecord}</span> : null}
         </div>
       </div>
       {points > 0 ? (
@@ -139,22 +164,52 @@ function Side({
   );
 }
 
-function CrowdSplit({ home, away, crowd }: { home: ProposalView; away: ProposalView; crowd: Map<number, number> }) {
+/**
+ * The market's line next to the room's lean, on the same scale. Where they
+ * disagree is the room's whole bet: agreeing with the market just buys the
+ * favorite at a fair price.
+ */
+const MIN_PICKERS_FOR_CALLOUT = 3;
+
+function Lines({ home, away, crowd, pickers }: { home: ProposalView; away: ProposalView; crowd: Map<number, number>; pickers: number }) {
+  const marketTotal = home.price + away.price || 1;
+  const market = home.price / marketTotal;
   const a = crowd.get(home.index) ?? 0;
   const b = crowd.get(away.index) ?? 0;
-  const total = a + b;
+  const room = a + b > 0 ? a / (a + b) : null;
+  // How much further the room leans to one side than the market does, in points of probability.
+  const gap = room === null ? 0 : Math.round((room - market) * 100);
+  const backs = gap > 0 ? home : away;
   return (
-    <div className="mt-4">
-      <div className="mb-1.5 flex items-center justify-between text-xs tabular-nums">
-        <span className={a > b ? "font-semibold text-flare" : "text-mute"}>{a.toFixed(0)}%</span>
-        <span className="text-mute">{total > 0 ? "crowd" : "no picks yet"}</span>
-        <span className={b > a ? "font-semibold text-flare" : "text-mute"}>{b.toFixed(0)}%</span>
+    <div className="mt-4 space-y-2">
+      <Bar label="Market" left={market} tone="ice" />
+      <Bar label="Room" left={room} tone="flare" />
+      {room !== null && pickers >= MIN_PICKERS_FOR_CALLOUT && Math.abs(gap) >= 10 ? (
+        <p className="pt-1 text-xs text-mute">
+          The room is <b className="text-flare">{Math.abs(gap)} points</b> higher on {backs.team} than the market
+          {backs.price < 0.5 ? ", an underdog call." : "."}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Bar({ label, left, tone }: { label: string; left: number | null; tone: "ice" | "flare" }) {
+  const color = tone === "ice" ? "bg-ice" : "bg-flare";
+  // Round one side and derive the other, so the pair always reads as 100%.
+  const leftPct = left === null ? null : Math.round(left * 100);
+  const text = tone === "ice" ? "text-ice" : "text-flare";
+  return (
+    <div className="grid grid-cols-[2.25rem_1fr_3.5rem_1fr_2.25rem] items-center gap-2 text-xs tabular-nums">
+      <span className={`text-left ${left !== null && left > 0.5 ? `font-semibold ${text}` : "text-mute"}`}>{leftPct === null ? "—" : `${leftPct}%`}</span>
+      <div className="flex h-1.5 justify-end overflow-hidden rounded-l-full bg-raised">
+        <div className={`h-full ${color} transition-[width] duration-500`} style={{ width: `${left === null ? 0 : left * 100}%`, opacity: left !== null && left > 0.5 ? 1 : 0.45 }} />
       </div>
-      <div className="flex h-1 overflow-hidden rounded-full bg-raised">
-        <div className="h-full bg-flare transition-[width] duration-500" style={{ width: `${Math.min(50, a / 2)}%`, marginLeft: `${50 - Math.min(50, a / 2)}%` }} />
-        <div className="h-full w-px bg-mute/50" />
-        <div className="h-full bg-flare transition-[width] duration-500" style={{ width: `${Math.min(50, b / 2)}%` }} />
+      <span className="text-center text-[11px] text-mute">{label}</span>
+      <div className="flex h-1.5 overflow-hidden rounded-r-full bg-raised">
+        <div className={`h-full ${color} transition-[width] duration-500`} style={{ width: `${left === null ? 0 : (1 - left) * 100}%`, opacity: left !== null && left < 0.5 ? 1 : 0.45 }} />
       </div>
+      <span className={`text-right ${left !== null && left < 0.5 ? `font-semibold ${text}` : "text-mute"}`}>{leftPct === null ? "—" : `${100 - leftPct}%`}</span>
     </div>
   );
 }

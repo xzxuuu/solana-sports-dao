@@ -33,6 +33,8 @@ export type ProposalView = {
   gameStart: string;
   /** Market's implied chance this side wins, 0..1. Frozen when the form closes. */
   price: number;
+  /** The price when the side went on the slate. */
+  openPrice: number;
   /** Average share of everyone's 100 points, 0..100. */
   crowd: number;
   result: SideResult | null;
@@ -180,11 +182,26 @@ export type LeaderRow = {
   isYou: boolean;
 };
 
+export type MyPick = {
+  index: number;
+  team: string;
+  teamAbbr: string;
+  teamLogo: string | null;
+  teamColor: string | null;
+  opponent: string;
+  gameStart: string;
+  percent: number;
+  result: SideResult | null;
+  /** The side's price: live while the form is open, frozen at the lock. */
+  price: number;
+};
+
 export type MyRound = {
   roundId: number;
+  status: RoundStatus;
   endTs: string;
   score: number | null;
-  picks: { index: number; team: string; opponent: string; percent: number; result: SideResult | null; price: number }[];
+  picks: MyPick[];
 };
 
 export type MeView = {
@@ -230,10 +247,10 @@ export type TreasuryView = {
   totals: {
     stakedUsdc: string;
     returnedUsdc: string;
-    /** Paid out to every holder by balance. */
+    /** Paid out to every holder by weight: 90% of winnings. */
     toHoldersUsdc: string;
-    /** Paid to the day's sharpest pickers. */
-    toSharpUsdc: string;
+    /** Sent back to the treasury for later days: 10% of winnings, plus pushes and lines that sat out. */
+    toTreasuryUsdc: string;
     linesWon: number;
     linesLost: number;
     winningDays: number;

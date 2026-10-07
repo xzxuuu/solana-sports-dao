@@ -14,7 +14,7 @@
  * per round and records its progress on `Execution.stage`.
  */
 import type { Bet, Execution, Proposal, Round } from "@prisma/client";
-import { ORDER_LEAD_MINUTES, cardsDigest, fillDecision } from "@dao-bet/shared";
+import { HOLDER_SHARE_BPS, ORDER_LEAD_MINUTES, cardsDigest, fillDecision } from "@dao-bet/shared";
 import { prisma } from "./db";
 import { config } from "./config";
 import { exactTally } from "./cards";
@@ -26,6 +26,7 @@ import { placeOutcomeBuy } from "./polymarket/clob";
 import { collateralBalance, positionBalance, sendSigned, signCollateralTransfer } from "./polymarket/polygon";
 import { redeemWinningShares } from "./polymarket/redeem";
 import { openHolderSnapshot, takeClosingCheck, takeDueChecks } from "./holders";
+import { claimCarry } from "./carry";
 import { readGovernanceBalances, snapshotTree } from "./solana/snapshot";
 import {
   bridgeDepositOnChain,
@@ -113,9 +114,14 @@ export async function executeLiveBook(round: Round & { proposals: Proposal[] }):
   const stake = BigInt(onChain.stakeLamports.toString());
   const lines = onChain.book.slice(0, onChain.bookLen);
   const byIndex = new Map(round.proposals.map((proposal) => [proposal.index, proposal]));
-  await prisma.$transaction([
-    prisma.bet.createMany({
-      data: lines.map((line) => {
+  await prisma.$transaction(async (tx) => {
+    // Earlier days' treasury share is already collateral on Polygon; it rides on today's lines too.
+    const carry = await claimCarry(tx, round.id, "live");
+    const total = lamportsToUsdc(stake, usd) + carry;
+    const dollars = lines.map((line) => (stake > 0n ? (total * BigInt(line.stakeLamports.toString())) / stake : 0n));
+    if (dollars.length > 0) dollars[0] += total - dollars.reduce((sum, value) => sum + value, 0n);
+    await tx.bet.createMany({
+      data: lines.map((line, slot) => {
         const lamports = BigInt(line.stakeLamports.toString());
         const proposal = byIndex.get(line.proposalIndex);
         return {
@@ -124,17 +130,17 @@ export async function executeLiveBook(round: Round & { proposals: Proposal[] }):
           crowd: proposal?.crowd ?? 0,
           stakeShare: Number(lamports) / Number(stake),
           stakeLamports: lamports.toString(),
-          stakeUsdc: lamportsToUsdc(lamports, usd).toString(),
+          stakeUsdc: dollars[slot].toString(),
           entryPrice: proposal?.price ?? 0.5,
         };
       }),
-    }),
-    prisma.execution.create({ data: { roundId: round.id, mode: "live", stage: "funding" } }),
-    prisma.round.update({
+    });
+    await tx.execution.create({ data: { roundId: round.id, mode: "live", stage: "funding" } });
+    await tx.round.update({
       where: { id: round.id },
-      data: { status: "executed", solUsd: usd, stakeLamports: stake.toString(), stakeUsdc: lamportsToUsdc(stake, usd).toString() },
-    }),
-  ]);
+      data: { status: "executed", solUsd: usd, stakeLamports: stake.toString(), stakeUsdc: total.toString(), carryInUsdc: carry.toString() },
+    });
+  });
 }
 
 /** Post the signed cards' tally and their digest on chain, so execute_book bets what the cards said. */
@@ -238,8 +244,11 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
     const reserved = others.reduce((sum, other) => sum + BigInt(other.heldUsdc), 0n);
     const balance = await io.collateralBalance();
     const available = balance > reserved ? balance - reserved : 0n;
-    // The bridge swaps SOL to collateral at its own rate; anything within half of the estimate has landed.
-    if (available * 2n < expected) return;
+    // Carried money is already in the wallet. The bridge swaps today's SOL at its own rate; anything
+    // within half of the estimate has landed.
+    const carry = BigInt(round.carryInUsdc);
+    const bridged = available > carry ? available - carry : 0n;
+    if (bridged * 2n < expected - carry) return;
     budget = available < expected ? available : expected;
     held = budget;
     // Fixed once, so lines bought hours apart all split the same amount.
@@ -306,9 +315,10 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
 }
 
 /**
- * After every line resolves, redeem the round's shares and send what it's owed
- * back to Solana: its unspent budget plus what its shares redeemed for. Only
- * one round withdraws at a time, so each arrival on Solana is unambiguous.
+ * After every line resolves, redeem the round's shares and send the holders'
+ * share of the winnings back to Solana. Everything else (the treasury's 10%,
+ * pushes, and unspent budget) stays on Polygon for a later day. Only one round
+ * withdraws at a time, so each arrival on Solana is unambiguous.
  */
 async function redeemAndWithdraw(execution: LiveExecution): Promise<void> {
   const { round } = execution;
@@ -317,7 +327,8 @@ async function redeemAndWithdraw(execution: LiveExecution): Promise<void> {
   if (busy > 0) return;
 
   if (execution.withdrawRaw === null) {
-    let proceeds = 0n;
+    let winnings = 0n;
+    let refunds = 0n;
     for (const bet of round.bets) {
       if (!bet.orderId || bet.status === "skipped") continue;
       if (bet.status === "lost") {
@@ -338,10 +349,15 @@ async function redeemAndWithdraw(execution: LiveExecution): Promise<void> {
         const tx = shares > 0n ? await io.redeemWinningShares(proposal) : "already-redeemed";
         await prisma.bet.update({ where: { id: bet.id }, data: { redeemTx: tx } });
       }
-      proceeds += value;
+      if (bet.status === "won") winnings += value;
+      else refunds += value;
     }
 
-    const amount = BigInt(execution.heldUsdc) + proceeds;
+    // Holders get 90% of what winning lines redeemed. The rest, pushes, and the unspent budget stay
+    // on Polygon as the treasury's share and ride on a later day's bet.
+    const amount = (winnings * HOLDER_SHARE_BPS) / 10_000n;
+    const carry = winnings - amount + refunds + BigInt(execution.heldUsdc);
+    await prisma.round.update({ where: { id: round.id }, data: { carryOutUsdc: carry.toString() } });
     if (amount === 0n) {
       await prisma.execution.update({ where: { roundId: round.id }, data: { stage: "withdrawing", withdrawUsdc: "0", detail: "nothing to withdraw" } });
       return;

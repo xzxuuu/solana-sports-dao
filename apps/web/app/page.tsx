@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { StatsView } from "@dao-bet/shared";
-import { FinalCall, Numbers, Story, Ticker } from "../components/Landing";
+import { FinalCall, Numbers, Story } from "../components/Landing";
 import { CountIn, Reveal, Tilt } from "../components/Motion";
 import { RuleDemo } from "../components/RuleDemo";
 import { SlateBoard } from "../components/SlateBoard";
@@ -69,8 +69,6 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
-
-      <Ticker round={round} />
 
       <Story />
 

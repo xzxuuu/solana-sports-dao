@@ -256,16 +256,6 @@ a {
   }
 }
 
-/* The matchup ticker under the hero. */
-.band {
-  display: flex;
-  width: max-content;
-  animation: marquee var(--speed, 60s) linear infinite;
-}
-.band-wrap:hover .band {
-  animation-play-state: paused;
-}
-
 /* The mark's shackle lifts and snaps shut when its link is hovered. */
 .mark-shackle {
   transform-box: fill-box;
@@ -319,10 +309,6 @@ a {
   .floodlights::after,
   .aurora {
     animation: none;
-  }
-  .band {
-    animation: none;
-    flex-wrap: wrap;
   }
 }
 

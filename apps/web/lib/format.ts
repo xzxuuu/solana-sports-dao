@@ -63,3 +63,17 @@ export function conviction(points: number): string {
   if (points < 100) return "Lock";
   return "All in";
 }
+
+/** Sportsbook-style odds for a price: 0.64 → "−178", 0.25 → "+300". */
+export function americanOdds(price: number): string {
+  const p = Math.min(0.99, Math.max(0.01, price));
+  if (p >= 0.5) return `−${Math.round((p / (1 - p)) * 100)}`;
+  return `+${Math.round(((1 - p) / p) * 100)}`;
+}
+
+/** How far a price moved, in cents: "▲3¢", "▼5¢", or "" when it hasn't moved a full cent. */
+export function priceMove(now: number, then: number): string {
+  const cents = Math.round((now - then) * 100);
+  if (cents === 0) return "";
+  return `${cents > 0 ? "▲" : "▼"}${Math.abs(cents)}¢`;
+}

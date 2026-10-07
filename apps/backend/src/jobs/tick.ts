@@ -1,5 +1,5 @@
 import type { Proposal, Round, Sport } from "@prisma/client";
-import { MAX_GAMES, ORDER_LEAD_MINUTES, SPORT_CATEGORIES, buildBook, fillDecision } from "@dao-bet/shared";
+import { MAX_GAMES, ORDER_LEAD_MINUTES, SPORT_CATEGORIES, buildBook, fillDecision, splitReturns } from "@dao-bet/shared";
 import { prisma } from "../db";
 import { config } from "../config";
 import { fetchCandidateGames, fetchPrices, fetchResults, sideResult, type CandidateGame } from "../polymarket/gamma";
@@ -7,6 +7,7 @@ import { lamportsToUsdc, solUsd } from "../prices";
 import { executeLiveBook, liveFollowUp, syncLiveRound } from "../live";
 import { invalidateScoreboard } from "../api";
 import { isPlaceholderLogo, teamLogo } from "../logos";
+import { claimCarry } from "../carry";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -198,6 +199,7 @@ async function appendGames(roundId: number, existing: Proposal[], games: Candida
         opponent: game.sides[1 - sideIndex].team,
         gameStart: game.gameStart,
         price: side.price,
+        openPrice: side.price,
         polymarketUrl: `https://polymarket.com/event/${game.eventSlug}`,
       };
     });
@@ -236,8 +238,11 @@ async function closeDueRound(): Promise<void> {
     const stake = BigInt(fresh.dailyFeeLamports);
     const weights = book.map((line) => line.crowd);
     const lamports = splitStake(stake, weights);
+    // Earlier days' treasury share rides on today's bet, on top of today's fees.
+    const carry = await claimCarry(tx, round.id, "paper");
+    const total = lamportsToUsdc(stake, usd) + carry;
     // Split the dollar value the same way so the lines always add up to the round's stake.
-    const usdc = splitStake(lamportsToUsdc(stake, usd), weights);
+    const usdc = splitStake(total, weights);
     const byIndex = new Map(fresh.proposals.map((proposal) => [proposal.index, proposal]));
     await tx.bet.createMany({
       data: book.map((line, slot) => ({
@@ -259,7 +264,8 @@ async function closeDueRound(): Promise<void> {
         status: "executed",
         solUsd: usd,
         stakeLamports: stake.toString(),
-        stakeUsdc: lamportsToUsdc(stake, usd).toString(),
+        stakeUsdc: total.toString(),
+        carryInUsdc: carry.toString(),
       },
     });
     return book.length;
@@ -359,14 +365,17 @@ async function resolveResults(): Promise<void> {
     });
   }
 
-  const executed = await prisma.round.findMany({ where: { status: "executed" }, include: { bets: true } });
+  const executed = await prisma.round.findMany({ where: { status: "executed" }, include: { bets: true, execution: true } });
   for (const round of executed) {
     if (round.bets.length === 0 || round.bets.some((bet) => bet.status === "pending")) continue;
-    const payout = round.bets.reduce((sum, bet) => sum + BigInt(bet.payoutUsdc), 0n);
+    // Holders get 90% of winnings; the rest, and every refund, goes back to the treasury for a later day.
+    // In live mode the keeper records both from what actually redeemed, so only the status changes here.
+    const split = splitReturns(round.bets);
+    const paper = round.execution?.mode !== "live";
     await prisma.round.update({
       where: { id: round.id },
-      data: { status: "settled", payoutUsdc: payout.toString() },
+      data: { status: "settled", ...(paper ? { payoutUsdc: split.holders.toString(), carryOutUsdc: split.treasury.toString() } : {}) },
     });
-    console.log(`round ${round.id} settled, paid ${Number(payout) / 1e6} USDC`);
+    console.log(`round ${round.id} settled: ${Number(split.holders) / 1e6} USDC to holders, ${Number(split.treasury) / 1e6} back to the treasury`);
   }
 }

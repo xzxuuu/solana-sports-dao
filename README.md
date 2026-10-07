@@ -27,7 +27,7 @@ Accounts owned by a program address (the pump.fun bonding curve, PumpSwap pools,
 
 **Cards are signed, not sent.** A wallet signs `ballotMessage` (`packages/shared/src/ballot.ts`): a gasless signature, so no SOL is needed. The API checks the signature, the snapshot balance, and that it's newer than the wallet's last card. After the close, every card is published at `GET /rounds/:id/cards`, `GET /rounds/:id/snapshot`, and `record_tally` puts the tally and a digest of those cards (`cardsDigest`) on chain.
 
-**Payouts: 90 / 10.** Each winning round pays 90% to every snapshot holder by balance, whether they picked or not, so a forgotten day still pays. The other 10% is the sharp pot, split among that day's pickers by balance × `sharpScore`: points on every side that won, times the closing odds. It's linear, so wallet-splitting earns nothing extra. If no card scored, holders get it all. Both parts become one Merkle leaf per wallet (`apps/backend/src/distribution.ts`, `payouts.ts`), so the program's claim is unchanged.
+**Payouts: 90 / 10.** What winning lines pay back is split by `splitReturns` (`packages/shared/src/payout.ts`): 90% to every holder by the day's weight, pickers included, so a forgotten day still pays; 10% back to the treasury, where it rides on the next day's bet (`carryInUsdc` on the round that picks it up, `carryOutUsdc` on the one that sent it). Pushes and lines that sat out aren't wins, so their stake goes back to the treasury in full. In live mode the treasury's share never leaves Polygon: the keeper withdraws only the holders' 90%, and the rest stays as collateral for the next round's orders.
 
 ## What a visitor sees
 

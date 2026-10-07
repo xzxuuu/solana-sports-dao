@@ -114,33 +114,17 @@ describe("distributionTree", () => {
     assert.equal(distributionTree(holders, 0n), null);
   });
 
-  it("pays 90% by balance and the 10% sharp pot to pickers by balance times score", () => {
+  it("pays every holder, pickers included, purely by balance", () => {
     const [small, big] = ["11111111111111111111111111111112", "SysvarRent111111111111111111111111111111111"];
     const tree = distributionTree(
       [
         { wallet: small, amount: "30" },
         { wallet: big, amount: "70" },
       ],
-      10_000n,
-      // Only the small holder picked, and their card scored.
-      [{ wallet: small, weight: 30n * 5n }],
+      9_000n,
     );
     const share = (wallet: string) => tree!.entries.find((entry) => entry.wallet === wallet)!.share;
-    // Holders split 9 000 by 30/70; the picker takes all 1 000 of the sharp pot.
+    assert.equal(share(small), 2_700n);
     assert.equal(share(big), 6_300n);
-    assert.equal(share(small), 2_700n + 1_000n);
-    assert.equal(tree!.entries.reduce((sum, entry) => sum + entry.share, 0n), 10_000n);
-  });
-
-  it("gives holders everything when no card scored", () => {
-    const withLosers = distributionTree(holders, 1_000n, [{ wallet: holders[0].wallet, weight: 0n }]);
-    const plain = distributionTree(holders, 1_000n);
-    assert.deepEqual(Buffer.from(withLosers!.root), Buffer.from(plain!.root));
-  });
-
-  it("never pays the sharp pot to a junk address", () => {
-    const tree = distributionTree(holders, 1_000n, [{ wallet: "not-a-key", weight: 99n }]);
-    assert.equal(tree!.entries.reduce((sum, entry) => sum + entry.share, 0n), 1_000n);
-    assert.ok(tree!.entries.every((entry) => entry.wallet !== "not-a-key"));
   });
 });

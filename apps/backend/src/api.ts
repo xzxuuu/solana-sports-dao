@@ -238,12 +238,26 @@ export function createApp(): Hono {
           .flatMap((vote) => {
             const proposal = round.proposals.find((item) => item.index === vote.proposalIndex);
             if (!proposal) return [];
-            return [{ index: proposal.index, team: proposal.team, opponent: proposal.opponent, percent: vote.percent, result: proposal.result, price: proposal.price }];
+            return [
+              {
+                index: proposal.index,
+                team: proposal.team,
+                teamAbbr: proposal.teamAbbr,
+                teamLogo: proposal.teamLogo,
+                teamColor: proposal.teamColor,
+                opponent: proposal.opponent,
+                gameStart: proposal.gameStart.toISOString(),
+                percent: vote.percent,
+                result: proposal.result,
+                price: proposal.price,
+              },
+            ];
           })
           .sort((a, b) => b.percent - a.percent);
         const resolved = picks.filter((pick) => pick.result !== null);
         return {
           roundId: round.id,
+          status: round.status,
           endTs: round.endTs.toISOString(),
           score: resolved.length === 0 ? null : round2(resolved.reduce((sum, pick) => sum + pickScore(pick.percent, pick.price, pick.result), 0)),
           picks,
@@ -283,7 +297,7 @@ export function createApp(): Hono {
     const latest = open ?? rounds[rounds.length - 1] ?? null;
     let staked = 0n;
     let returned = 0n;
-    let toSharp = 0n;
+    let toTreasury = 0n;
     let toHolders = 0n;
     let multiples = 0;
     let winners = 0;
@@ -308,11 +322,9 @@ export function createApp(): Hono {
       if (!graded) continue;
       staked += BigInt(round.stakeUsdc);
       returned += back;
-      const paid = BigInt(round.payoutUsdc);
-      if (round.status === "settled" && paid > 0n) {
-        const sharp = await sharpPotFor(round.id, round.endTs, paid);
-        toSharp += sharp;
-        toHolders += paid - sharp;
+      if (round.status === "settled") {
+        toHolders += BigInt(round.payoutUsdc);
+        toTreasury += BigInt(round.carryOutUsdc);
       }
       for (const bet of round.bets) {
         const sport = round.proposals.find((proposal) => proposal.index === bet.proposalIndex)?.sport ?? "other";
@@ -338,7 +350,7 @@ export function createApp(): Hono {
         stakedUsdc: staked.toString(),
         returnedUsdc: returned.toString(),
         toHoldersUsdc: toHolders.toString(),
-        toSharpUsdc: toSharp.toString(),
+        toTreasuryUsdc: toTreasury.toString(),
         linesWon: days.reduce((sum, day) => sum + day.won, 0),
         linesLost: days.reduce((sum, day) => sum + day.lost, 0),
         winningDays: gradedDays.filter((day) => BigInt(day.returnedUsdc) > BigInt(day.stakeUsdc)).length,
@@ -443,6 +455,7 @@ async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundVi
       title: proposal.title,
       gameStart: proposal.gameStart.toISOString(),
       price: proposal.price,
+      openPrice: proposal.openPrice ?? proposal.price,
       crowd: round2(proposal.crowd),
       result: proposal.result,
       polymarketUrl: proposal.polymarketUrl,
@@ -526,15 +539,4 @@ async function voterName(voter: string): Promise<string> {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
-}
-
-/** A settled day's payout never changes, so its sharp-pot split is worked out once. */
-const sharpPots = new Map<string, bigint>();
-async function sharpPotFor(roundId: number, endTs: Date, payout: bigint): Promise<bigint> {
-  const key = `${roundId}:${endTs.getTime()}:${payout}`;
-  const cached = sharpPots.get(key);
-  if (cached !== undefined) return cached;
-  const sharp = (await roundDistribution(roundId, payout))?.sharpPot ?? 0n;
-  sharpPots.set(key, sharp);
-  return sharp;
 }

@@ -205,15 +205,17 @@ describe("live follow-up", { skip, concurrency: false }, () => {
     assert.equal((await execution(2)).budgetUsdc, String(50n * USDC));
     assert.equal(world.collateral, 39_200_000n, "round 1's leftover is untouched");
 
-    // Both win at once. Round 1 withdraws exactly what it's owed; round 2 waits its turn.
+    // Both win at once. Round 1 sends holders 90% of its $117.60 of winnings; its 10%, plus the
+    // skipped line's $39.20, stays on Polygon for a later day. Round 2 waits its turn.
     await grade(1, "won");
     await grade(2, "won");
     await live.liveFollowUp();
     one = await execution(1);
     assert.equal(one.stage, "withdrawing");
-    assert.equal(one.withdrawUsdc, String(39_200_000n + 117_600_000n));
+    assert.equal(one.withdrawUsdc, String(105_840_000n));
+    assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 1 } })).carryOutUsdc, String(11_760_000n + 39_200_000n));
     assert.equal((await execution(2)).stage, "ordered", "only one withdrawal is in flight at a time");
-    assert.equal(world.collateral, 0n);
+    assert.equal(world.collateral, 50_960_000n, "the treasury's share stays as collateral");
     assert.equal(world.shares.get("200"), 100n * USDC, "round 2 hasn't redeemed yet");
 
     // The bridge is still working: nothing is distributed yet.
@@ -222,16 +224,16 @@ describe("live follow-up", { skip, concurrency: false }, () => {
 
     land();
     await live.liveFollowUp();
-    assert.deepEqual(world.distributions[0], { roundId: 1, payout: 156_800_000n, deposit: 156_800_000n });
+    assert.deepEqual(world.distributions[0], { roundId: 1, payout: 105_840_000n, deposit: 105_840_000n });
     assert.equal((await execution(1)).stage, "distributed");
-    assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 1 } })).payoutUsdc, "156800000");
-    // With round 1 done, round 2 redeemed and sent its 100 in the same pass.
+    assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 1 } })).payoutUsdc, "105840000");
+    // With round 1 done, round 2 redeemed its $100 and sent holders $90 in the same pass.
     assert.equal((await execution(2)).stage, "withdrawing");
-    assert.equal(world.collateral, 0n);
+    assert.equal(world.collateral, 50_960_000n + 10n * USDC);
 
     land();
     await live.liveFollowUp();
-    assert.deepEqual(world.distributions[1], { roundId: 2, payout: 100n * USDC, deposit: 100n * USDC });
+    assert.deepEqual(world.distributions[1], { roundId: 2, payout: 90n * USDC, deposit: 90n * USDC });
     assert.equal(world.keeperUsdc, 0n);
   });
 
@@ -273,15 +275,15 @@ describe("live follow-up", { skip, concurrency: false }, () => {
     await live.liveFollowUp();
     assert.equal(world.signed.size, 1, "no second transfer was signed");
     assert.equal((await execution(4)).stage, "withdrawing");
-    assert.equal(world.collateral, 0n);
+    assert.equal(world.collateral, 4n * USDC, "only the holders' $36 left; the treasury's $4 stays");
 
     // A crash after distributing but before saving it: the chain's record is taken as is.
     land();
-    world.chain.set(4, { status: { settledWin: {} }, payoutUsdc: 40n * USDC });
+    world.chain.set(4, { status: { settledWin: {} }, payoutUsdc: 36n * USDC });
     await live.liveFollowUp();
     assert.equal(world.distributions.length, 0);
     assert.equal((await execution(4)).stage, "distributed");
-    assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 4 } })).payoutUsdc, String(40n * USDC));
+    assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 4 } })).payoutUsdc, String(36n * USDC));
   });
 
   it("re-signs a withdrawal whose nonce went elsewhere", async () => {

@@ -49,7 +49,14 @@ model Round {
   solUsd           Float            @default(0)
   stakeLamports    String           @default("0")
   stakeUsdc        String           @default("0")
+  /// What holders are paid: their share of the day's winnings.
   payoutUsdc       String           @default("0")
+  /// Money from earlier days riding on this day's bet: their treasury share of winnings, and refunds.
+  carryInUsdc      String           @default("0")
+  /// What this day sends back to the treasury for a later day, once its lines settle.
+  carryOutUsdc     String           @default("0")
+  /// The later round that picked up `carryOutUsdc`.
+  carriedIntoId    Int?
   /// Hex SHA-256 over the round's signed cards, as committed on chain by record_tally.
   cardsRoot        String           @default("")
   /// Secret seed for the round's random balance checks. Never served while the form is open.
@@ -92,6 +99,8 @@ model Proposal {
   opponent      String
   gameStart     DateTime
   price         Float
+  /// The price when the side went on the slate, so the board can show how the line has moved.
+  openPrice     Float?
   crowd         Float       @default(0)
   result        SideResult?
   polymarketUrl String

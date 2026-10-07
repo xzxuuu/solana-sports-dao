@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ProposalView, RoundView } from "@dao-bet/shared";
 import { projectCrowd, sameAllocations, totalPoints } from "../lib/book";
-import { chance, conviction, money, multiplier, signed } from "../lib/format";
+import { americanOdds, chance, conviction, money, multiplier, priceMove, signed } from "../lib/format";
 
 function round(crowd: number[], voters: number): RoundView {
   return {
@@ -80,5 +80,19 @@ describe("format", () => {
 
   it("labels conviction by points", () => {
     assert.deepEqual([0, 10, 25, 50, 90, 100].map(conviction), ["Skip", "Hunch", "Like it", "Strong", "Lock", "All in"]);
+  });
+});
+
+describe("odds", () => {
+  it("prints sportsbook odds for favorites and underdogs", () => {
+    assert.equal(americanOdds(0.64), "−178");
+    assert.equal(americanOdds(0.25), "+300");
+    assert.equal(americanOdds(0.5), "−100");
+  });
+
+  it("shows line movement in whole cents", () => {
+    assert.equal(priceMove(0.58, 0.7), "▼12¢");
+    assert.equal(priceMove(0.73, 0.7), "▲3¢");
+    assert.equal(priceMove(0.702, 0.7), "");
   });
 });

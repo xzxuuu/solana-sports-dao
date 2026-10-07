@@ -46,7 +46,9 @@ export function RoundCard({ round }: { round: RoundView }) {
       </header>
 
       <div className="p-5">
-        {round.bets.length > 0 ? (
+        {round.status === "open" ? (
+          <Ticket round={round} compact title="Group ticket so far" />
+        ) : round.bets.length > 0 ? (
           <Ticket round={round} compact title="Group ticket" />
         ) : (
           <p className="rounded-2xl border border-dashed border-line p-4 text-sm text-mute">
