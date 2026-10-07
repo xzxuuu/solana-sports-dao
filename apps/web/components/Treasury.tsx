@@ -35,11 +35,11 @@ export function TreasuryPanel({ treasury }: { treasury: TreasuryView | null }) {
         <Tile label="Tonight's pot" note={pot > 0 && balance > 0 && treasury ? `${Math.floor(balance / sol(treasury.dailyFeeLamports))} days of runway` : undefined}>
           {pot > 0 ? <CountIn value={pot} format={(n) => money(n, { cents: false })} /> : "—"}
         </Tile>
-        <Tile label="Paid back" note={staked > 0 ? `on ${money(staked, { cents: false })} bet` : undefined} accent="text-volt">
-          <CountIn value={returned} format={(n) => money(n, { cents: false })} />
+        <Tile label="Paid back" note={staked > 0 ? `on ${money(staked, { cents: false })} bet` : "after the first day grades"} accent={staked > 0 ? "text-volt" : "text-mute"}>
+          {staked > 0 ? <CountIn value={returned} format={(n) => money(n, { cents: false })} /> : "—"}
         </Tile>
-        <Tile label="Net" note={staked > 0 ? `${net >= 0 ? "+" : ""}${Math.round((net / staked) * 100)}% on stakes` : undefined} accent={net > 0 ? "text-volt" : net < 0 ? "text-loss" : ""}>
-          <CountIn value={Math.abs(net)} format={(n) => `${net < 0 ? "−" : net > 0 ? "+" : ""}${money(n, { cents: false })}`} />
+        <Tile label="Net" note={staked > 0 ? `${net >= 0 ? "+" : ""}${Math.round((net / staked) * 100)}% on stakes` : undefined} accent={net > 0 ? "text-volt" : net < 0 ? "text-loss" : "text-mute"}>
+          {staked > 0 ? <CountIn value={Math.abs(net)} format={(n) => `${net < 0 ? "−" : net > 0 ? "+" : ""}${money(n, { cents: false })}`} /> : "—"}
         </Tile>
       </div>
 
@@ -122,12 +122,15 @@ function DayChart({ days }: { days: TreasuryDay[] }) {
   if (rows.length === 0) {
     return (
       <div className="relative mt-6 h-56" aria-hidden>
-        <div className="flex h-full items-end gap-2 opacity-[0.12]">
+        <div className="flex h-full items-end gap-2 opacity-[0.05]">
           {GHOST.map((height, index) => (
             <div key={index} className="flex-1 rounded-t-md bg-mute" style={{ height: `${height}%` }} />
           ))}
         </div>
-        <p className="absolute inset-0 grid place-items-center font-display text-2xl font-black uppercase text-mute">No days graded yet</p>
+        <div className="absolute inset-0 grid place-content-center text-center">
+          <p className="font-display text-2xl font-black uppercase text-mute">No days graded yet</p>
+          <p className="mt-1 text-xs text-mute">Each day shows up here once its games finish: what it bet, and what came back.</p>
+        </div>
       </div>
     );
   }
