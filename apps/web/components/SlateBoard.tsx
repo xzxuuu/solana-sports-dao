@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { buildBook, groupGames, type RoundView } from "@dao-bet/shared";
-import { kickoff, money, openPotUsd } from "../lib/format";
+import { americanOdds, kickoff, money, openPotUsd } from "../lib/format";
 import { useCountdown } from "./Countdown";
 import { TeamBadge } from "./TeamBadge";
 
@@ -33,14 +33,14 @@ export function SlateBoard({ round }: { round: RoundView }) {
           const total = home.crowd + away.crowd;
           return (
             <li key={game.game} className="grid grid-cols-[1fr_4.5rem_1fr] items-center gap-3 border-b border-line/60 px-5 py-3.5 last:border-0 sm:grid-cols-[1fr_5.5rem_1fr]">
-              <Side side={home} lit={locks.has(home.index)} />
+              <Side side={home} rival={away} lit={locks.has(home.index)} />
               <div className="text-center">
                 <div className="flex h-1 overflow-hidden rounded-full bg-raised">
                   <div className="h-full bg-ink/80 transition-[width] duration-700" style={{ width: total > 0 ? `${(home.crowd / total) * 100}%` : "50%", opacity: total > 0 ? 1 : 0.25 }} />
                 </div>
-                <p className="mt-1.5 text-xs tabular-nums text-mute">{kickoff(game.gameStart).replace(/^(Today|Tomorrow) /, "")}</p>
+                <p className="mt-1.5 text-xs tabular-nums text-mute">{total > 0 ? "room" : kickoff(game.gameStart).replace(/^(Today|Tomorrow) /, "")}</p>
               </div>
-              <Side side={away} lit={locks.has(away.index)} align="right" />
+              <Side side={away} rival={home} lit={locks.has(away.index)} align="right" />
             </li>
           );
         })}
@@ -55,7 +55,10 @@ export function SlateBoard({ round }: { round: RoundView }) {
   );
 }
 
-function Side({ side, lit, align = "left" }: { side: RoundView["proposals"][number]; lit: boolean; align?: "left" | "right" }) {
+type Proposal = RoundView["proposals"][number];
+
+function Side({ side, rival, lit, align = "left" }: { side: Proposal; rival: Proposal; lit: boolean; align?: "left" | "right" }) {
+  const role = side.price > rival.price ? "Fav" : side.price < rival.price ? "Dog" : "Even";
   return (
     <div className={`flex min-w-0 items-center gap-3 ${align === "right" ? "flex-row-reverse text-right" : ""}`}>
       <TeamBadge logo={side.teamLogo} abbr={side.teamAbbr} color={side.teamColor} size="sm" />
@@ -64,7 +67,9 @@ function Side({ side, lit, align = "left" }: { side: RoundView["proposals"][numb
           <span className="sm:hidden">{side.teamAbbr}</span>
           <span className="hidden sm:inline">{side.team}</span>
         </p>
-        <p className="mt-1 text-xs tabular-nums text-mute">{side.crowd > 0 ? `${side.crowd.toFixed(0)}%` : "—"}</p>
+        <p className={`mt-1 text-xs tabular-nums ${role === "Fav" ? "text-ice" : role === "Dog" ? "text-gold" : "text-mute"}`}>
+          {role} {americanOdds(side.price)}
+        </p>
       </div>
     </div>
   );
