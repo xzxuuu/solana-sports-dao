@@ -77,3 +77,8 @@ export function priceMove(now: number, then: number): string {
   if (cents === 0) return "";
   return `${cents > 0 ? "▲" : "▼"}${Math.abs(cents)}¢`;
 }
+
+/** What an open round's close will bet, in dollars: today's fees plus earlier days' treasury share. */
+export function openPotUsd(round: { dailyFeeLamports: string; solUsd: number; carryUsdc: string }): number {
+  return sol(round.dailyFeeLamports) * round.solUsd + usdc(round.carryUsdc);
+}

@@ -23,6 +23,7 @@ import { isPubkey } from "./distribution";
 import { snapshotAudit } from "./holders";
 import { clientAddress, rateLimit, voterKey } from "./limits";
 import { roundDistribution } from "./payouts";
+import { pendingCarry } from "./carry";
 import { claimedRounds } from "./solana/treasury";
 import { solUsd } from "./prices";
 
@@ -344,6 +345,7 @@ export function createApp(): Hono {
     const view: TreasuryView = {
       treasuryLamports: latest?.treasuryLamports ?? "0",
       dailyFeeLamports: open?.dailyFeeLamports ?? "0",
+      carryUsdc: open ? (await pendingCarry(open.id)).toString() : "0",
       solUsd: open ? await solUsd() : (latest?.solUsd ?? 0),
       days: days.slice(-60),
       totals: {
@@ -433,6 +435,7 @@ async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundVi
     sampleCommit: round.sampleCommit,
     treasuryLamports: round.treasuryLamports,
     dailyFeeLamports: round.dailyFeeLamports,
+    carryUsdc: round.status === "open" ? (await pendingCarry(round.id)).toString() : round.carryInUsdc,
     // Open rounds value the stake at today's price; closed rounds keep the price they were placed at.
     solUsd: round.status === "open" ? await solUsd() : round.solUsd,
     stakeLamports: round.stakeLamports,

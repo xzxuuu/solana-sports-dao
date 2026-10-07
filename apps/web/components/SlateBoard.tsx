@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { buildBook, groupGames, type RoundView } from "@dao-bet/shared";
-import { kickoff, money, sol } from "../lib/format";
+import { kickoff, money, openPotUsd } from "../lib/format";
 import { useCountdown } from "./Countdown";
 import { TeamBadge } from "./TeamBadge";
 
@@ -11,7 +11,7 @@ export function SlateBoard({ round }: { round: RoundView }) {
   const games = groupGames(round.proposals).slice(0, 6);
   const locks = new Set(buildBook(round.proposals).map((line) => line.index));
   const { ms, parts } = useCountdown(round.endTs);
-  const pot = sol(round.dailyFeeLamports) * round.solUsd;
+  const pot = openPotUsd(round);
 
   return (
     <Link href="/board" className="group block overflow-hidden rounded-2xl border border-line bg-surface/90 transition hover:border-mute/50">

@@ -19,6 +19,7 @@ function round(crowd: number[], voters: number): RoundView {
     stakeLamports: "0",
     stakeUsdc: "0",
     payoutUsdc: "0",
+    carryUsdc: "0",
     bets: [],
     proposals: crowd.map((value, index) => ({ index, game: index >> 1, crowd: value }) as ProposalView),
   };

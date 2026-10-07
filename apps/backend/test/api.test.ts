@@ -250,6 +250,9 @@ describe("api", { skip, concurrency: false }, () => {
     );
 
     // The treasury's 10% rides on the next day that closes, on top of that day's fees.
+    // Before anything closes, the open round already shows the 10% waiting to ride on it.
+    assert.equal((await call("/rounds/current")).json.carryUsdc, settled.carryOutUsdc);
+    assert.equal((await call("/treasury")).json.carryUsdc, settled.carryOutUsdc);
     // (The tick already opened round 2, with no games, so the next real day here is round 3.)
     await seedRound(3, 2, new Date(Date.now() + HOUR));
     await call("/ballot", { voter: A, allocations: { 0: 100 } });
@@ -260,6 +263,8 @@ describe("api", { skip, concurrency: false }, () => {
     assert.equal(BigInt(next.stakeUsdc), 100_000_000n + BigInt(settled.carryOutUsdc));
     assert.equal(next.bets.reduce((sum, bet) => sum + BigInt(bet.stakeUsdc), 0n), BigInt(next.stakeUsdc));
     assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 1 } })).carriedIntoId, 3, "and is picked up only once");
+    assert.equal((await call("/rounds/3")).json.carryUsdc, settled.carryOutUsdc);
+    assert.equal((await call("/treasury")).json.carryUsdc, "0", "nothing is left waiting once it's picked up");
   });
 
   it("leaves games that already started out of a late close", async () => {

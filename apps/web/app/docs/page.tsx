@@ -67,7 +67,7 @@ export default function DocsPage() {
                 ["Noon ET next day", "The form locks", `The book is built from everyone's cards and the stake goes to Polymarket. Nothing on the slate has started yet.`],
                 [`${ORDER_LEAD_MINUTES} min before each game`, "Each line is bought", "At the price then, so injury and lineup news is already priced in. A line the market turned on since the lock sits out."],
                 ["Game time", "The games play", "Your card and the group ticket update live as results come in."],
-                ["Resolved", "Claims open", "Once every line settles, winnings return as USDC and are claimable from the Winnings page."],
+                ["Resolved", "Claims open", "Once every line settles, holders' 90% of the winnings returns as USDC, claimable from the Winnings page. The other 10% rides on the next day."],
               ]}
             />
           </Section>
@@ -307,7 +307,7 @@ const FLOW: { chain: "Solana" | "Polygon"; title: string; body: string }[] = [
   { chain: "Solana", title: "The lock", body: "At the close, the program sends the day's stake to Polymarket's deposit address." },
   { chain: "Polygon", title: "Bets", body: "The bridge turns SOL into Polymarket dollars, and each line is bought on the order book just before its game." },
   { chain: "Polygon", title: "Results", body: "Winning shares are redeemed once the market resolves." },
-  { chain: "Solana", title: "Claims", body: "Winnings bridge back as USDC into the dividend vault, ready to claim." },
+  { chain: "Solana", title: "Claims", body: "Holders' 90% bridges back as USDC into the dividend vault, ready to claim. The treasury's 10% stays put for the next day's bet." },
 ];
 
 function Flow() {

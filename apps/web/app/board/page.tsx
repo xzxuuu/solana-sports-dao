@@ -17,7 +17,7 @@ import { api } from "../../lib/api";
 import { readable } from "../../lib/color";
 import { BRAND } from "../../lib/brand";
 import { projectCrowd, sameAllocations, totalPoints } from "../../lib/book";
-import { LIVE, money, sol } from "../../lib/format";
+import { LIVE, money, openPotUsd } from "../../lib/format";
 import { useCurrentRound } from "../../lib/useRound";
 import { signText, useVoter } from "../../lib/voter";
 
@@ -305,7 +305,7 @@ export default function BoardPage() {
 
 /** The board's masthead: what this is, when it locks, and what's riding on it. */
 function Masthead({ round, name }: { round: RoundView | null; name: string }) {
-  const potUsd = round ? sol(round.dailyFeeLamports) * round.solUsd : 0;
+  const potUsd = round ? openPotUsd(round) : 0;
   const { ms, parts } = useCountdown(round?.endTs ?? null);
   return (
     <PageHeader

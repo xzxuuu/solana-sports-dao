@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { SPORT_LABELS, type TreasuryDay, type TreasuryView } from "@dao-bet/shared";
-import { money, shortDate, sol, usdc } from "../lib/format";
+import { money, openPotUsd, shortDate, sol, usdc } from "../lib/format";
 import { CountIn, Reveal, useInView } from "./Motion";
 import { PointsRing } from "./PointsRing";
 
@@ -10,7 +10,7 @@ import { PointsRing } from "./PointsRing";
 export function TreasuryPanel({ treasury }: { treasury: TreasuryView | null }) {
   const totals = treasury?.totals;
   const balance = treasury ? sol(treasury.treasuryLamports) : 0;
-  const pot = treasury ? sol(treasury.dailyFeeLamports) * treasury.solUsd : 0;
+  const pot = treasury ? openPotUsd(treasury) : 0;
   const staked = totals ? usdc(totals.stakedUsdc) : 0;
   const returned = totals ? usdc(totals.returnedUsdc) : 0;
   const net = returned - staked;

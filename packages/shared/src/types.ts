@@ -155,6 +155,8 @@ export type RoundView = {
   stakeLamports: string;
   stakeUsdc: string;
   payoutUsdc: string;
+  /** Earlier days' treasury share riding on this bet: pending while open, then what was picked up. */
+  carryUsdc: string;
   proposals: ProposalView[];
   bets: BetView[];
 };
@@ -240,8 +242,10 @@ export type TreasuryDay = {
 export type TreasuryView = {
   /** Treasury balance when today's round opened. */
   treasuryLamports: string;
-  /** What today's close will bet. */
+  /** What today's close will bet from fees... */
   dailyFeeLamports: string;
+  /** ...plus earlier days' treasury share riding along (USDC base units). */
+  carryUsdc: string;
   solUsd: number;
   days: TreasuryDay[];
   totals: {

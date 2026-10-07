@@ -2,7 +2,7 @@
 
 import { CONVICTION_FLOOR, MAX_FILLED_LINES, buildBook, type BetView, type ProposalView, type RoundView } from "@dao-bet/shared";
 import { readable } from "../lib/color";
-import { money, sol, usdc } from "../lib/format";
+import { money, openPotUsd, sol, usdc } from "../lib/format";
 import { Icon } from "./Icon";
 import { TeamBadge } from "./TeamBadge";
 
@@ -37,7 +37,7 @@ export function Ticket({
   const source = proposals ?? round.proposals;
   const byIndex = new Map(source.map((proposal) => [proposal.index, proposal]));
   const placed = round.bets.length > 0;
-  const potUsd = placed ? usdc(round.stakeUsdc) : sol(round.dailyFeeLamports) * round.solUsd;
+  const potUsd = placed ? usdc(round.stakeUsdc) : openPotUsd(round);
 
   const lines: Line[] = placed
     ? round.bets.flatMap((bet) => {
