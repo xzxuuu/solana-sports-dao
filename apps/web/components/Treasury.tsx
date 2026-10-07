@@ -1,0 +1,331 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { SPORT_LABELS, type TreasuryDay, type TreasuryView } from "@dao-bet/shared";
+import { money, shortDate, sol, usdc } from "../lib/format";
+import { CountIn, Reveal, useInView } from "./Motion";
+import { PointsRing } from "./PointsRing";
+
+/** The shared side of winnings: what the treasury holds, bets, and has paid back. */
+export function TreasuryPanel({ treasury }: { treasury: TreasuryView | null }) {
+  const totals = treasury?.totals;
+  const balance = treasury ? sol(treasury.treasuryLamports) : 0;
+  const pot = treasury ? sol(treasury.dailyFeeLamports) * treasury.solUsd : 0;
+  const staked = totals ? usdc(totals.stakedUsdc) : 0;
+  const returned = totals ? usdc(totals.returnedUsdc) : 0;
+  const net = returned - staked;
+  const graded = totals ? totals.linesWon + totals.linesLost : 0;
+
+  return (
+    <section aria-labelledby="treasury-title">
+      <Reveal className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">Shared by every holder</p>
+          <h2 id="treasury-title" className="mt-1 font-display text-5xl font-black uppercase leading-none">
+            The treasury
+          </h2>
+        </div>
+        {treasury && treasury.solUsd > 0 ? <p className="text-xs text-mute">SOL at {money(treasury.solUsd)}</p> : null}
+      </Reveal>
+
+      <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line lg:grid-cols-4">
+        <Tile label="In the treasury" note={treasury && treasury.solUsd > 0 ? money(balance * treasury.solUsd, { cents: false }) : undefined}>
+          {treasury ? <CountIn value={balance} format={(n) => `${n.toFixed(1)} SOL`} /> : "—"}
+        </Tile>
+        <Tile label="Tonight's pot" note={pot > 0 && balance > 0 && treasury ? `${Math.floor(balance / sol(treasury.dailyFeeLamports))} days of runway` : undefined}>
+          {pot > 0 ? <CountIn value={pot} format={(n) => money(n, { cents: false })} /> : "—"}
+        </Tile>
+        <Tile label="Paid back" note={staked > 0 ? `on ${money(staked, { cents: false })} bet` : undefined} accent="text-volt">
+          <CountIn value={returned} format={(n) => money(n, { cents: false })} />
+        </Tile>
+        <Tile label="Net" note={staked > 0 ? `${net >= 0 ? "+" : ""}${Math.round((net / staked) * 100)}% on stakes` : undefined} accent={net > 0 ? "text-volt" : net < 0 ? "text-loss" : ""}>
+          <CountIn value={Math.abs(net)} format={(n) => `${net < 0 ? "−" : net > 0 ? "+" : ""}${money(n, { cents: false })}`} />
+        </Tile>
+      </div>
+
+      <Reveal className="panel mt-6 p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-display text-2xl font-black uppercase">Every day it bet</h3>
+          <Legend />
+        </div>
+        <DayChart days={treasury?.days ?? []} />
+      </Reveal>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <Reveal className="panel p-5 sm:p-6" delay={0}>
+          <h3 className="font-display text-2xl font-black uppercase">Where wins went</h3>
+          <SplitCard toHolders={totals ? usdc(totals.toHoldersUsdc) : 0} toSharp={totals ? usdc(totals.toSharpUsdc) : 0} />
+        </Reveal>
+        <Reveal className="panel p-5 sm:p-6" delay={90}>
+          <h3 className="font-display text-2xl font-black uppercase">The record</h3>
+          <RecordCard
+            won={totals?.linesWon ?? 0}
+            lost={totals?.linesLost ?? 0}
+            winningDays={totals?.winningDays ?? 0}
+            gradedDays={totals?.gradedDays ?? 0}
+            multiple={totals?.avgWinMultiple ?? 0}
+          />
+        </Reveal>
+        <Reveal className="panel p-5 sm:p-6" delay={180}>
+          <h3 className="font-display text-2xl font-black uppercase">By sport</h3>
+          <SportCard rows={treasury?.sports ?? []} />
+        </Reveal>
+      </div>
+      {graded === 0 ? <p className="mt-4 text-sm text-mute">The first results land once the first slate locks and its games finish.</p> : null}
+    </section>
+  );
+}
+
+function Tile({ label, note, accent = "", children }: { label: string; note?: string; accent?: string; children: React.ReactNode }) {
+  return (
+    <div className="bg-surface px-5 py-6">
+      <p className="eyebrow">{label}</p>
+      <p className={`numeral mt-2 text-4xl leading-none sm:text-5xl ${accent}`}>{children}</p>
+      <p className="mt-2 h-4 text-xs text-mute">{note ?? ""}</p>
+    </div>
+  );
+}
+
+function Legend() {
+  return (
+    <div className="flex items-center gap-4 text-xs text-mute">
+      <span className="flex items-center gap-1.5">
+        <span className="h-2.5 w-2.5 rounded-sm border border-mute/60" /> Bet
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span className="h-2.5 w-2.5 rounded-sm bg-volt" /> Paid back
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span className="h-0.5 w-4 rounded-full bg-ice" /> Running net
+      </span>
+    </div>
+  );
+}
+
+/** Ghost bars for the empty chart, so the frame reads as a chart waiting for data. */
+const GHOST = [40, 62, 30, 75, 50, 88, 44, 66, 58, 80, 36, 70];
+
+/** Bet vs paid back per day, with the running net drawn over the top. */
+function DayChart({ days }: { days: TreasuryDay[] }) {
+  const { ref, shown } = useInView<HTMLDivElement>({ threshold: 0.3 });
+  const [hover, setHover] = useState<number | null>(null);
+  const rows = useMemo(() => {
+    let running = 0;
+    return days.map((day) => {
+      const stake = usdc(day.stakeUsdc);
+      const back = day.pending === 0 ? usdc(day.returnedUsdc) : 0;
+      if (day.pending === 0) running += back - stake;
+      return { day, stake, back, net: running, open: day.pending > 0 };
+    });
+  }, [days]);
+
+  if (rows.length === 0) {
+    return (
+      <div className="relative mt-6 h-56" aria-hidden>
+        <div className="flex h-full items-end gap-2 opacity-[0.12]">
+          {GHOST.map((height, index) => (
+            <div key={index} className="flex-1 rounded-t-md bg-mute" style={{ height: `${height}%` }} />
+          ))}
+        </div>
+        <p className="absolute inset-0 grid place-items-center font-display text-2xl font-black uppercase text-mute">No days graded yet</p>
+      </div>
+    );
+  }
+
+  const top = Math.max(1, ...rows.map((row) => Math.max(row.stake, row.back)));
+  const nets = rows.map((row) => row.net);
+  const low = Math.min(0, ...nets);
+  const high = Math.max(0, ...nets);
+  const span = high - low || 1;
+  const width = 100;
+  const step = width / rows.length;
+  const line = rows
+    .map((row, index) => `${index === 0 ? "M" : "L"}${(index * step + step / 2).toFixed(2)},${(((high - row.net) / span) * 100).toFixed(2)}`)
+    .join(" ");
+  const active = hover === null ? null : rows[hover];
+
+  return (
+    <div ref={ref} className="relative mt-6">
+      <div className="relative h-56" onMouseLeave={() => setHover(null)}>
+        <div className="absolute inset-0 flex items-end gap-[3px] sm:gap-1.5">
+          {rows.map((row, index) => (
+            <button
+              key={row.day.roundId}
+              type="button"
+              className={`group relative flex h-full flex-1 items-end justify-center rounded-md transition-colors ${hover === index ? "bg-raised/60" : ""}`}
+              onMouseEnter={() => setHover(index)}
+              onFocus={() => setHover(index)}
+              aria-label={`Day ${row.day.roundId}, ${shortDate(row.day.endTs)}: bet ${money(row.stake)}, ${row.open ? "still running" : `paid back ${money(row.back)}`}`}
+            >
+              <span
+                className="absolute bottom-0 w-[70%] rounded-t-md border border-mute/50 transition-[height] duration-700 ease-out"
+                style={{ height: shown ? `${(row.stake / top) * 100}%` : "0%", transitionDelay: `${index * 30}ms` }}
+              />
+              <span
+                className={`absolute bottom-0 w-[44%] rounded-t-md transition-[height] duration-700 ease-out ${row.back >= row.stake ? "bg-volt" : "bg-volt/45"}`}
+                style={{ height: shown ? `${(row.back / top) * 100}%` : "0%", transitionDelay: `${150 + index * 30}ms` }}
+              />
+              {row.open ? <span className="absolute bottom-1 h-1.5 w-1.5 animate-blink rounded-full bg-flare" /> : null}
+            </button>
+          ))}
+        </div>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+          <line x1="0" x2="100" y1={((high - 0) / span) * 100} y2={((high - 0) / span) * 100} stroke="rgb(var(--line))" strokeDasharray="1.5 1.5" vectorEffect="non-scaling-stroke" />
+          <path
+            d={line}
+            fill="none"
+            stroke="rgb(var(--ice))"
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+            strokeLinejoin="round"
+            pathLength={1}
+            strokeDasharray={1}
+            strokeDashoffset={shown ? 0 : 1}
+            style={{ transition: "stroke-dashoffset 1.6s cubic-bezier(.2,.8,.2,1) .4s" }}
+          />
+        </svg>
+        {active && hover !== null ? (
+          <div
+            className="pointer-events-none absolute -top-2 z-10 w-48 -translate-x-1/2 -translate-y-full rounded-xl border border-line bg-night/95 px-3 py-2 text-xs shadow-xl"
+            style={{ left: `${Math.min(88, Math.max(12, hover * step + step / 2))}%` }}
+          >
+            <p className="font-medium text-mute">
+              #{active.day.roundId} · {shortDate(active.day.endTs)}
+            </p>
+            <p className="mt-1 flex justify-between">
+              <span className="text-mute">Bet</span> <b>{money(active.stake)}</b>
+            </p>
+            <p className="flex justify-between">
+              <span className="text-mute">Paid back</span> <b className="text-volt">{active.open ? "running" : money(active.back)}</b>
+            </p>
+            <p className="flex justify-between">
+              <span className="text-mute">Lines</span>
+              <b>
+                {active.day.won}–{active.day.lost}
+                {active.day.void ? ` · ${active.day.void} push` : ""}
+              </b>
+            </p>
+            <p className="mt-1 flex justify-between border-t border-line pt-1">
+              <span className="text-mute">Running net</span> <b className={active.net >= 0 ? "text-ice" : "text-loss"}>{money(active.net, { sign: true })}</b>
+            </p>
+          </div>
+        ) : null}
+      </div>
+      <div className="mt-2 flex justify-between text-[11px] text-mute">
+        <span>{shortDate(rows[0].day.endTs)}</span>
+        <span>{shortDate(rows[rows.length - 1].day.endTs)}</span>
+      </div>
+    </div>
+  );
+}
+
+function SplitCard({ toHolders, toSharp }: { toHolders: number; toSharp: number }) {
+  const total = toHolders + toSharp;
+  const holderShare = total > 0 ? (toHolders / total) * 100 : 90;
+  return (
+    <div className="mt-5 flex items-center gap-5">
+      <PointsRing
+        size={128}
+        slices={[
+          { key: "holders", value: holderShare, color: "rgb(var(--volt))", label: "Holders" },
+          { key: "sharp", value: 100 - holderShare, color: "rgb(var(--gold))", label: "Sharp pot" },
+        ]}
+      >
+        <div>
+          <p className="numeral text-2xl leading-none">{total > 0 ? money(total, { cents: false }) : "90/10"}</p>
+          <p className="text-[11px] text-mute">{total > 0 ? "paid out" : "the split"}</p>
+        </div>
+      </PointsRing>
+      <ul className="flex-1 space-y-3 text-sm">
+        <li>
+          <p className="flex items-center gap-2 text-mute">
+            <span className="h-2.5 w-2.5 rounded-full bg-volt" /> Every holder
+          </p>
+          <p className="numeral text-2xl">{total > 0 ? money(toHolders, { cents: false }) : "90%"}</p>
+        </li>
+        <li>
+          <p className="flex items-center gap-2 text-mute">
+            <span className="h-2.5 w-2.5 rounded-full bg-gold" /> Sharp pot
+          </p>
+          <p className="numeral text-2xl">{total > 0 ? money(toSharp, { cents: false }) : "10%"}</p>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+function RecordCard({ won, lost, winningDays, gradedDays, multiple }: { won: number; lost: number; winningDays: number; gradedDays: number; multiple: number }) {
+  const graded = won + lost;
+  const rate = graded > 0 ? (won / graded) * 100 : 0;
+  return (
+    <div className="mt-5 flex items-center gap-5">
+      <PointsRing
+        size={128}
+        slices={
+          graded > 0
+            ? [
+                { key: "won", value: rate, color: "rgb(var(--volt))", label: "Won" },
+                { key: "lost", value: 100 - rate, color: "rgb(var(--loss) / 0.7)", label: "Lost" },
+              ]
+            : []
+        }
+      >
+        <div>
+          <p className="numeral text-3xl leading-none">{graded > 0 ? `${Math.round(rate)}%` : "—"}</p>
+          <p className="text-[11px] text-mute">lines hit</p>
+        </div>
+      </PointsRing>
+      <dl className="flex-1 space-y-2 text-sm">
+        <Stat label="Lines" value={graded > 0 ? `${won}–${lost}` : "—"} />
+        <Stat label="Winning days" value={gradedDays > 0 ? `${winningDays} of ${gradedDays}` : "—"} />
+        <Stat label="Avg. win pays" value={multiple > 0 ? `${multiple.toFixed(2)}×` : "—"} />
+      </dl>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between border-b border-line/50 pb-2">
+      <dt className="text-mute">{label}</dt>
+      <dd className="numeral text-xl">{value}</dd>
+    </div>
+  );
+}
+
+function SportCard({ rows }: { rows: TreasuryView["sports"] }) {
+  const { ref, shown } = useInView<HTMLUListElement>({ threshold: 0.4 });
+  if (rows.length === 0) {
+    return <p className="mt-5 text-sm text-mute">Each sport&apos;s return shows up here once its lines grade.</p>;
+  }
+  const returns = rows.map((row) => {
+    const staked = usdc(row.stakedUsdc);
+    return staked > 0 ? (usdc(row.returnedUsdc) - staked) / staked : 0;
+  });
+  const scale = Math.max(0.25, ...returns.map(Math.abs));
+  return (
+    <ul ref={ref} className="mt-5 space-y-4">
+      {rows.map((row, index) => {
+        const roi = returns[index];
+        const width = (Math.abs(roi) / scale) * 50;
+        return (
+          <li key={row.sport}>
+            <div className="flex items-baseline justify-between text-sm">
+              <span className="font-display text-lg font-black uppercase">{SPORT_LABELS[row.sport] ?? row.sport}</span>
+              <span className="text-mute">
+                {row.won}–{row.lost} · <b className={roi >= 0 ? "text-volt" : "text-loss"}>{`${roi >= 0 ? "+" : "−"}${Math.abs(Math.round(roi * 100))}%`}</b>
+              </span>
+            </div>
+            <div className="relative mt-1.5 h-2 rounded-full bg-raised">
+              <span className="absolute inset-y-0 left-1/2 w-px bg-mute/40" />
+              <span
+                className={`absolute inset-y-0 rounded-full transition-[width] duration-700 ease-out ${roi >= 0 ? "left-1/2 bg-volt" : "right-1/2 bg-loss/70"}`}
+                style={{ width: shown ? `${width}%` : "0%", transitionDelay: `${index * 100}ms` }}
+              />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

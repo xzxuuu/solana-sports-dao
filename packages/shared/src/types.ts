@@ -200,6 +200,45 @@ export type StatsView = {
   pickers: number;
 };
 
+/** One executed day, as the treasury saw it. Amounts are USDC base units. */
+export type TreasuryDay = {
+  roundId: number;
+  endTs: string;
+  status: RoundStatus;
+  stakeUsdc: string;
+  /** What the day's lines paid back. Zero until every line is graded. */
+  returnedUsdc: string;
+  lines: number;
+  won: number;
+  lost: number;
+  void: number;
+  pending: number;
+};
+
+export type TreasuryView = {
+  /** Treasury balance when today's round opened. */
+  treasuryLamports: string;
+  /** What today's close will bet. */
+  dailyFeeLamports: string;
+  solUsd: number;
+  days: TreasuryDay[];
+  totals: {
+    stakedUsdc: string;
+    returnedUsdc: string;
+    /** Paid out to every holder by balance. */
+    toHoldersUsdc: string;
+    /** Paid to the day's sharpest pickers. */
+    toSharpUsdc: string;
+    linesWon: number;
+    linesLost: number;
+    winningDays: number;
+    gradedDays: number;
+    /** Average payout multiple on winning lines (1 / entry price). */
+    avgWinMultiple: number;
+  };
+  sports: { sport: SportCategory; stakedUsdc: string; returnedUsdc: string; won: number; lost: number }[];
+};
+
 export type ClaimView = {
   wallet: string | null;
   claimableUsdc: string;

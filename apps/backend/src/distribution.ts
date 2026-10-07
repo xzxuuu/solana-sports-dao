@@ -4,6 +4,8 @@ import { SHARP_POT_BPS, buildMerkle, hashLeaf, proRataShares } from "@dao-bet/sh
 export type Distribution = {
   root: Uint8Array;
   entries: { wallet: string; share: bigint; proof: Uint8Array[] }[];
+  /** How much of the payout went to the sharp pot; the rest went to holders by balance. */
+  sharpPot: bigint;
 };
 
 /** A picker's claim on the sharp pot: snapshot balance times their card's sharp score. */
@@ -54,6 +56,7 @@ export function distributionTree(
   return {
     root: tree.root,
     entries: wallets.map((wallet, index) => ({ wallet, share: amounts.get(wallet)!, proof: tree.proofs[index] })),
+    sharpPot,
   };
 }
 

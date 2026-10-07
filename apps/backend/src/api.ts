@@ -13,6 +13,8 @@ import {
   type MeView,
   type RoundView,
   type StatsView,
+  type TreasuryDay,
+  type TreasuryView,
 } from "@dao-bet/shared";
 import { prisma } from "./db";
 import { config } from "./config";
@@ -269,6 +271,92 @@ export function createApp(): Hono {
     return c.json(view);
   });
 
+  app.get("/treasury", async (c) => {
+    const [open, rounds] = await Promise.all([
+      prisma.round.findFirst({ where: { status: "open" }, orderBy: { id: "desc" } }),
+      prisma.round.findMany({
+        where: { status: { in: ["executed", "settled"] } },
+        orderBy: { id: "asc" },
+        include: { bets: true, proposals: { select: { index: true, sport: true } } },
+      }),
+    ]);
+    const latest = open ?? rounds[rounds.length - 1] ?? null;
+    let staked = 0n;
+    let returned = 0n;
+    let toSharp = 0n;
+    let toHolders = 0n;
+    let multiples = 0;
+    let winners = 0;
+    const sports = new Map<string, { stakedUsdc: bigint; returnedUsdc: bigint; won: number; lost: number }>();
+    const days: TreasuryDay[] = [];
+    for (const round of rounds) {
+      const graded = round.bets.every((bet) => bet.status !== "pending");
+      const back = graded ? round.bets.reduce((sum, bet) => sum + BigInt(bet.payoutUsdc), 0n) : 0n;
+      days.push({
+        roundId: round.id,
+        endTs: round.endTs.toISOString(),
+        status: round.status,
+        stakeUsdc: round.stakeUsdc,
+        returnedUsdc: back.toString(),
+        lines: round.bets.length,
+        won: round.bets.filter((bet) => bet.status === "won").length,
+        lost: round.bets.filter((bet) => bet.status === "lost").length,
+        void: round.bets.filter((bet) => bet.status === "void").length,
+        pending: round.bets.filter((bet) => bet.status === "pending").length,
+      });
+      if (!graded) continue;
+      staked += BigInt(round.stakeUsdc);
+      returned += back;
+      const paid = BigInt(round.payoutUsdc);
+      if (round.status === "settled" && paid > 0n) {
+        const sharp = await sharpPotFor(round.id, round.endTs, paid);
+        toSharp += sharp;
+        toHolders += paid - sharp;
+      }
+      for (const bet of round.bets) {
+        const sport = round.proposals.find((proposal) => proposal.index === bet.proposalIndex)?.sport ?? "other";
+        const row = sports.get(sport) ?? { stakedUsdc: 0n, returnedUsdc: 0n, won: 0, lost: 0 };
+        row.stakedUsdc += BigInt(bet.stakeUsdc);
+        row.returnedUsdc += BigInt(bet.payoutUsdc);
+        if (bet.status === "won") row.won += 1;
+        if (bet.status === "lost") row.lost += 1;
+        sports.set(sport, row);
+        if (bet.status === "won" && bet.entryPrice > 0) {
+          multiples += 1 / bet.entryPrice;
+          winners += 1;
+        }
+      }
+    }
+    const gradedDays = days.filter((day) => day.pending === 0 && day.lines > 0);
+    const view: TreasuryView = {
+      treasuryLamports: latest?.treasuryLamports ?? "0",
+      dailyFeeLamports: open?.dailyFeeLamports ?? "0",
+      solUsd: open ? await solUsd() : (latest?.solUsd ?? 0),
+      days: days.slice(-60),
+      totals: {
+        stakedUsdc: staked.toString(),
+        returnedUsdc: returned.toString(),
+        toHoldersUsdc: toHolders.toString(),
+        toSharpUsdc: toSharp.toString(),
+        linesWon: days.reduce((sum, day) => sum + day.won, 0),
+        linesLost: days.reduce((sum, day) => sum + day.lost, 0),
+        winningDays: gradedDays.filter((day) => BigInt(day.returnedUsdc) > BigInt(day.stakeUsdc)).length,
+        gradedDays: gradedDays.length,
+        avgWinMultiple: winners > 0 ? multiples / winners : 0,
+      },
+      sports: [...sports.entries()]
+        .map(([sport, row]) => ({
+          sport: sport as TreasuryView["sports"][number]["sport"],
+          stakedUsdc: row.stakedUsdc.toString(),
+          returnedUsdc: row.returnedUsdc.toString(),
+          won: row.won,
+          lost: row.lost,
+        }))
+        .sort((a, b) => Number(BigInt(b.stakedUsdc) - BigInt(a.stakedUsdc))),
+    };
+    return c.json(view);
+  });
+
   app.get("/claim", async (c) => {
     const raw = c.req.query("wallet");
     const wallet = raw && isPubkey(raw) ? raw : null;
@@ -436,4 +524,15 @@ async function voterName(voter: string): Promise<string> {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/** A settled day's payout never changes, so its sharp-pot split is worked out once. */
+const sharpPots = new Map<string, bigint>();
+async function sharpPotFor(roundId: number, endTs: Date, payout: bigint): Promise<bigint> {
+  const key = `${roundId}:${endTs.getTime()}:${payout}`;
+  const cached = sharpPots.get(key);
+  if (cached !== undefined) return cached;
+  const sharp = (await roundDistribution(roundId, payout))?.sharpPot ?? 0n;
+  sharpPots.set(key, sharp);
+  return sharp;
 }

@@ -6,6 +6,7 @@ import type {
   MeView,
   RoundView,
   StatsView,
+  TreasuryView,
 } from "@dao-bet/shared";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -37,6 +38,7 @@ export const api = {
   leaderboard: (voter: string) => request<{ rows: LeaderRow[]; you: LeaderRow | null }>(`/leaderboard?voter=${q(voter)}`),
   me: (voter: string) => request<MeView>(`/me?voter=${q(voter)}`),
   stats: () => request<StatsView>("/stats"),
+  treasury: () => request<TreasuryView>("/treasury"),
   claim: (wallet?: string) => request<ClaimView>(`/claim${wallet ? `?wallet=${q(wallet)}` : ""}`),
 };
 

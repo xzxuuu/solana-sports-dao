@@ -52,6 +52,7 @@ describe("api", { skip, concurrency: false }, () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const target = new URL(String(input));
       if (target.hostname === "api.coingecko.com") return Response.json({ solana: { usd: 100 } });
+      if (target.hostname === "site.api.espn.com") return Response.json({ sports: [{ leagues: [{ teams: [] }] }] });
       if (target.pathname === "/sports") return Response.json([]);
       if (target.pathname === "/teams") return Response.json([]);
       if (target.pathname === "/markets") {
@@ -201,6 +202,25 @@ describe("api", { skip, concurrency: false }, () => {
 
     const stats = (await call("/stats")).json;
     assert.deepEqual([stats.rounds, stats.linesWon, stats.linesLost, stats.pickers], [1, 2, 0, 3]);
+
+    const treasury = (await call("/treasury")).json;
+    assert.equal(treasury.days.length, 1);
+    assert.deepEqual(
+      [treasury.days[0].roundId, treasury.days[0].lines, treasury.days[0].won, treasury.days[0].lost, treasury.days[0].pending],
+      [1, 2, 2, 0, 0],
+    );
+    assert.equal(treasury.days[0].returnedUsdc, round.payoutUsdc);
+    assert.equal(treasury.totals.stakedUsdc, "100000000");
+    assert.equal(treasury.totals.returnedUsdc, round.payoutUsdc);
+    // Practice cards aren't wallets, so nobody earns the sharp pot and holders get it all.
+    assert.equal(treasury.totals.toSharpUsdc, "0");
+    assert.equal(treasury.totals.toHoldersUsdc, round.payoutUsdc);
+    assert.deepEqual([treasury.totals.winningDays, treasury.totals.gradedDays], [1, 1]);
+    assert.equal(treasury.totals.avgWinMultiple, 2.5);
+    assert.deepEqual(
+      treasury.sports.map((row: { sport: string; won: number }) => [row.sport, row.won]),
+      [["nfl", 2]],
+    );
   });
 
   it("leaves games that already started out of a late close", async () => {
@@ -332,6 +352,9 @@ describe("api", { skip, concurrency: false }, () => {
       // Whale: 75% of the holders' 90%. Minnow: 25% of 90%, plus the whole 10% sharp pot.
       assert.ok(whaleClaim - (payout * 675n) / 1000n <= 1n && (payout * 675n) / 1000n - whaleClaim <= 1n, String(whaleClaim));
       assert.ok(minnowClaim - (payout * 325n) / 1000n <= 1n && (payout * 325n) / 1000n - minnowClaim <= 1n, String(minnowClaim));
+      const { totals } = (await call("/treasury")).json;
+      assert.equal(BigInt(totals.toSharpUsdc), (payout * 1000n) / 10_000n);
+      assert.equal(BigInt(totals.toHoldersUsdc) + BigInt(totals.toSharpUsdc), payout);
     });
   });
 

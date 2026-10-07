@@ -5,11 +5,12 @@ import { useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { PublicKey } from "@solana/web3.js";
-import { cleanNickname, nameMessage, type ClaimView, type MeView } from "@dao-bet/shared";
+import { cleanNickname, nameMessage, type ClaimView, type MeView, type TreasuryView } from "@dao-bet/shared";
 import { burst } from "../../components/Confetti";
 import { CountUp } from "../../components/CountUp";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/PageHeader";
+import { TreasuryPanel } from "../../components/Treasury";
 import { associatedTokenAddress, claimAll, hexToBytes, useDaoProgram } from "../../lib/anchor";
 import { api } from "../../lib/api";
 import { LIVE, money, shortDate, signed, usdc } from "../../lib/format";
@@ -21,7 +22,12 @@ const USDC_MINT = process.env.NEXT_PUBLIC_USDC_MINT ?? "";
 export default function WinningsPage() {
   const { voter } = useVoter();
   const [me, setMe] = useState<MeView | null>(null);
+  const [treasury, setTreasury] = useState<TreasuryView | null>(null);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.treasury().then(setTreasury).catch(() => setTreasury(null));
+  }, []);
 
   useEffect(() => {
     if (!voter) return;
@@ -37,7 +43,16 @@ export default function WinningsPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6">
-      <PageHeader title="Your season">Your cards, how they graded, and what you can collect.</PageHeader>
+      <PageHeader title="Winnings">What the treasury has bet and paid back, and what&apos;s yours to collect.</PageHeader>
+
+      <div className="mt-10">
+        <TreasuryPanel treasury={treasury} />
+      </div>
+
+      <div className="mt-16 border-t border-line/70 pt-10">
+        <p className="eyebrow">Just you</p>
+        <h2 className="mt-1 font-display text-5xl font-black uppercase leading-none">Your season</h2>
+      </div>
 
       {error ? <p className="panel mt-8 p-5 text-loss">{error}</p> : null}
 
