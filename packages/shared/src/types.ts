@@ -119,7 +119,7 @@ export function buildBook(proposals: { index: number; game: number; crowd: numbe
 }
 
 export type RoundStatus = "open" | "executed" | "settled" | "cancelled";
-export type BetStatus = "pending" | "won" | "lost" | "void";
+export type BetStatus = "pending" | "won" | "lost" | "void" | "skipped";
 
 export type BetView = {
   index: number;
@@ -128,7 +128,10 @@ export type BetView = {
   stakeLamports: string;
   /** USDC base units (6 decimals) the stake was worth when it was placed. */
   stakeUsdc: string;
+  /** The lock price until the line is bought, then the price it was bought at. */
   entryPrice: number;
+  /** Bought on the market. Lines are bought shortly before their own game, not at the lock. */
+  filled: boolean;
   status: BetStatus;
   payoutUsdc: string;
 };
@@ -212,6 +215,8 @@ export type TreasuryDay = {
   won: number;
   lost: number;
   void: number;
+  /** Lines that sat out because the market turned on them after the lock. */
+  skipped: number;
   pending: number;
 };
 

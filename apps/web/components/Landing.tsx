@@ -20,51 +20,38 @@ const EXAMPLE = [
   { team: "Arsenal", abbr: "ARS", color: "#EF0107", logo: `${ESPN}/soccer/500/359.png` },
 ];
 
-const SLOGANS = ["Only the locks get bet", "100 points a night", `Hold ${BRAND.ticker}, get paid`, "The room picks, the pot plays", "No lock, no bet"];
-
-/** Two crossing bands: tonight's matchups and what the room is about. */
+/** Tonight's matchups scrolling past like a stadium ticker: flat, quiet, real numbers. */
 export function Ticker({ round }: { round: RoundView | null }) {
-  const games = round ? groupGames(round.proposals).slice(0, 10) : [];
+  const games = round ? groupGames(round.proposals).slice(0, 12) : [];
+  if (games.length === 0) return null;
+  // Short slates repeat so the strip is always wider than the screen.
+  const run = Array.from({ length: Math.max(2, Math.ceil(12 / games.length)) }, () => games).flat();
   return (
-    <div className="band-wrap relative left-1/2 w-screen -translate-x-1/2 overflow-hidden py-12" aria-hidden>
-      <div className="relative z-10 -mx-8 -rotate-2 border-y border-night bg-volt py-3 text-night shadow-[0_20px_40px_-20px_rgb(0_0_0/0.9)]">
-        <div className="band" style={{ "--speed": "48s" } as CSSProperties}>
-          {[0, 1].map((copy) => (
-            <div key={copy} className="flex shrink-0 items-center">
-              {[...SLOGANS, ...SLOGANS].map((slogan, index) => (
-                <span key={index} className="flex items-center gap-6 px-6 font-display text-2xl font-black uppercase tracking-wide sm:text-3xl">
-                  {slogan}
-                  <LockMark className="h-5 w-5 [--mark-cut:rgb(var(--volt))]" />
+    <div
+      className="band-wrap relative left-1/2 my-6 w-screen -translate-x-1/2 overflow-hidden border-y border-line/70 bg-surface/60 py-4 [mask-image:linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]"
+      aria-hidden
+    >
+      <div className="band" style={{ "--speed": `${run.length * 6}s` } as CSSProperties}>
+        {[0, 1].map((copy) => (
+          <div key={copy} className="flex shrink-0 items-center">
+            {run.map((game, index) => {
+              const [home, away] = game.sides;
+              return (
+                <span key={index} className="flex items-center gap-3 border-r border-line/60 px-8">
+                  <span className="text-[11px] font-medium text-mute">{game.leagueName}</span>
+                  <TeamBadge logo={home.teamLogo} abbr={home.teamAbbr} color={home.teamColor} size="sm" />
+                  <span className="font-display text-lg font-black uppercase">{home.teamAbbr}</span>
+                  <span className="numeral w-8 text-right text-lg text-mute">{Math.round(home.crowd)}</span>
+                  <span className="h-3 w-px bg-line" />
+                  <span className="numeral w-8 text-lg text-mute">{Math.round(away.crowd)}</span>
+                  <span className="font-display text-lg font-black uppercase">{away.teamAbbr}</span>
+                  <TeamBadge logo={away.teamLogo} abbr={away.teamAbbr} color={away.teamColor} size="sm" />
                 </span>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-      {games.length > 0 ? (
-        <div className="-mx-8 -mt-3 rotate-1 border-y border-line bg-surface py-3">
-          <div className="band band-reverse" style={{ "--speed": "70s" } as CSSProperties}>
-            {[0, 1].map((copy) => (
-              <div key={copy} className="flex shrink-0 items-center">
-                {[...games, ...games].map((game, index) => {
-                  const [home, away] = game.sides;
-                  return (
-                    <span key={index} className="flex items-center gap-3 px-7">
-                      <TeamBadge logo={home.teamLogo} abbr={home.teamAbbr} color={home.teamColor} size="sm" />
-                      <span className="font-display text-xl font-black uppercase">{home.teamAbbr}</span>
-                      <span className="numeral text-xl text-flare">{Math.round(home.crowd)}</span>
-                      <span className="text-xs text-mute">vs</span>
-                      <span className="numeral text-xl text-flare">{Math.round(away.crowd)}</span>
-                      <span className="font-display text-xl font-black uppercase">{away.teamAbbr}</span>
-                      <TeamBadge logo={away.teamLogo} abbr={away.teamAbbr} color={away.teamColor} size="sm" />
-                    </span>
-                  );
-                })}
-              </div>
-            ))}
+              );
+            })}
           </div>
-        </div>
-      ) : null}
+        ))}
+      </div>
     </div>
   );
 }

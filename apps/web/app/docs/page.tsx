@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CONVICTION_FLOOR, MAX_FILLED_LINES, MAX_GAMES, RANDOM_SAMPLES } from "@dao-bet/shared";
+import { CONVICTION_FLOOR, MAX_FILLED_LINES, MAX_GAMES, MAX_PRICE_DROP, MAX_PRICE_DROP_SHARE, MAX_SLIPPAGE, ORDER_LEAD_MINUTES, RANDOM_SAMPLES } from "@dao-bet/shared";
 import { PageHeader } from "../../components/PageHeader";
 import { RuleDemo } from "../../components/RuleDemo";
 import { BRAND } from "../../lib/brand";
@@ -14,6 +14,7 @@ const SECTIONS = [
   { id: "short", label: "The short version" },
   { id: "day", label: "A day" },
   { id: "rule", label: "The rule" },
+  { id: "odds", label: "Odds and late news" },
   { id: "weight", label: "Your weight" },
   { id: "money", label: "Where the money goes" },
   { id: "payouts", label: "Payouts" },
@@ -64,7 +65,8 @@ export default function DocsPage() {
                 ["Noon ET", "The form opens", "The first balance check runs and the slate is drawn: the busiest games starting in the 24 hours after the next close."],
                 ["All day", "You pick", "Fill in your card and change it as often as you like. Each new signature replaces the last. Balances get checked at random."],
                 ["Noon ET next day", "The form locks", `The book is built from everyone's cards and the stake goes to Polymarket. Nothing on the slate has started yet.`],
-                ["Game time", "The games play", "Prices are locked in at the close. Your card and the group ticket update live as results come in."],
+                [`${ORDER_LEAD_MINUTES} min before each game`, "Each line is bought", "At the price then, so injury and lineup news is already priced in. A line the market turned on since the lock sits out."],
+                ["Game time", "The games play", "Your card and the group ticket update live as results come in."],
                 ["Resolved", "Claims open", "Once every line settles, winnings return as USDC and are claimable from the Winnings page."],
               ]}
             />
@@ -91,6 +93,26 @@ export default function DocsPage() {
             <div className="mt-8 not-prose">
               <RuleDemo />
             </div>
+          </Section>
+
+          <Section id="odds" title="Odds and late news">
+            <p>
+              The form locks once a day, but the games run for the 24 hours after it. A star can get hurt, or a lineup can change, after the room
+              has already made its call. So nothing is bought at the lock. The day&apos;s stake is set aside, and each line is bought on its own,
+              about {ORDER_LEAD_MINUTES} minutes before its game starts, at the price then.
+            </p>
+            <ul className="my-6 space-y-3">
+              <Guarantee>
+                If a line&apos;s price fell more than {Math.round(MAX_PRICE_DROP * 100)}¢ since the lock (or {Math.round(MAX_PRICE_DROP_SHARE * 100)}% of its
+                price, for longshots), the market knows something the room didn&apos;t. That line sits out and its stake comes back.
+              </Guarantee>
+              <Guarantee>Every order is fill-or-kill with a cap {Math.round(MAX_SLIPPAGE * 100)}¢ over the current price, so a thin order book can&apos;t fill it badly.</Guarantee>
+              <Guarantee>A line that can&apos;t be bought before its game starts sits out too. Nothing is ever bet on a game in progress.</Guarantee>
+            </ul>
+            <p>
+              Before the lock, you&apos;re the safety net: change your card as often as you like, and the newest signature is the one that counts.
+              Cards are scored at the lock price, so moving your points after news is the right call, not a penalty.
+            </p>
           </Section>
 
           <Section id="weight" title="Your weight">
@@ -224,6 +246,21 @@ const FAQ: [string, React.ReactNode][] = [
       unannounced times, so a quick in-and-out shows up as a zero. See <a href="#weight" className="text-ink underline decoration-line underline-offset-4">your weight</a>.
     </p>,
   ],
+  [
+    "Can I change my picks?",
+    <p key="a">
+      Any time until the form locks. Sign a new card and it replaces the old one; only your latest counts. After the lock the cards are final and get
+      published.
+    </p>,
+  ],
+  [
+    "What if a star gets hurt after the lock?",
+    <p key="a">
+      Lines aren&apos;t bought at the lock. Each one is bought about {ORDER_LEAD_MINUTES} minutes before its game, at the price then, and if the
+      market has turned on it since the lock it sits out and its stake comes back. See{" "}
+      <a href="#odds" className="text-ink underline decoration-line underline-offset-4">odds and late news</a>.
+    </p>,
+  ],
   ["Why only three bets a day?", <p key="a">Concentration. Three lines the crowd really believes in beat ten it half-believes in, and every extra line adds trading costs.</p>],
   ["Why not just bet myself?", <p key="a">You can, with your own money. Here the stake is the token&apos;s fees, a bad day never touches your wallet, and you get paid when the crowd is right even if you skipped that day.</p>],
   [
@@ -267,7 +304,7 @@ const FLOW: { chain: "Solana" | "Polygon"; title: string; body: string }[] = [
   { chain: "Solana", title: "Trading fees", body: `Every ${BRAND.ticker} trade on pump.fun pays a creator fee in SOL.` },
   { chain: "Solana", title: "Treasury", body: "The keeper sweeps fees into the program's treasury." },
   { chain: "Solana", title: "The lock", body: "At the close, the program sends the day's stake to Polymarket's deposit address." },
-  { chain: "Polygon", title: "Bets", body: "The bridge turns SOL into Polymarket dollars, and each line is bought on the order book." },
+  { chain: "Polygon", title: "Bets", body: "The bridge turns SOL into Polymarket dollars, and each line is bought on the order book just before its game." },
   { chain: "Polygon", title: "Results", body: "Winning shares are redeemed once the market resolves." },
   { chain: "Solana", title: "Claims", body: "Winnings bridge back as USDC into the dividend vault, ready to claim." },
 ];

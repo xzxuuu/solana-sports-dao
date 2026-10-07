@@ -17,6 +17,8 @@ const skip = !url
 if (url) process.env.DATABASE_URL = url;
 
 const USDC = 1_000_000n;
+/** Inside the lead time before a game, when its line gets bought. */
+const SOON = 10 * 60_000;
 const HOLDERS = [Keypair.generate().publicKey.toBase58(), Keypair.generate().publicKey.toBase58()];
 
 /** Everything outside the database: one Polygon wallet, the bridge, and the program. */
@@ -26,6 +28,9 @@ function fakeWorld() {
     shares: new Map<string, bigint>(),
     orders: [] as { tokenId: string; units: bigint }[],
     failingTokens: new Set<string>(),
+    /** Current price of each market's first outcome, by condition id. Lines lock at 50¢. */
+    prices: new Map<string, number>(),
+    limits: [] as number[],
     signed: new Map<string, { to: string; amount: bigint }>(),
     mined: new Set<string>(),
     /** What sendSigned does next: "send", "throw" (a crash after signing), or "stale". */
@@ -37,11 +42,13 @@ function fakeWorld() {
   };
   let counter = 0;
   const io = {
+    fetchPrices: async (ids: string[]) => new Map(ids.map((id) => [id, [world.prices.get(id) ?? 0.5, 1 - (world.prices.get(id) ?? 0.5)]])),
     collateralBalance: async () => world.collateral,
     positionBalance: async (tokenId: string) => world.shares.get(tokenId) ?? 0n,
     // Every line trades at 50 cents, so each dollar buys two shares.
-    placeOutcomeBuy: async (request: { tokenId: string; usdcAmount: number }) => {
+    placeOutcomeBuy: async (request: { tokenId: string; usdcAmount: number; limitPrice: number }) => {
       if (world.failingTokens.has(request.tokenId)) throw new Error("no liquidity to fill");
+      world.limits.push(request.limitPrice);
       const units = BigInt(Math.round(request.usdcAmount * 1e6));
       assert.ok(units <= world.collateral, "an order spent collateral the wallet doesn't have");
       world.collateral -= units;
@@ -171,12 +178,11 @@ describe("live follow-up", { skip, concurrency: false }, () => {
     const { world, io, land } = fakeWorld();
     live.useLiveIo(io);
 
-    // Round 1: two lines. The second can't fill and its game has already started, so it's voided.
+    // Round 1: two lines. The second's game started before it could be bought (the keeper was down), so it sits out.
     await liveRound(1, 100n * USDC, [
-      { share: 0.6, startsIn: 3_600_000 },
+      { share: 0.6, startsIn: SOON },
       { share: 0.4, startsIn: -60_000 },
     ]);
-    world.failingTokens.add("101");
     await live.liveFollowUp();
     assert.equal((await execution(1)).stage, "funding", "nothing is ordered before the stake lands");
 
@@ -186,12 +192,13 @@ describe("live follow-up", { skip, concurrency: false }, () => {
     assert.equal(one.stage, "ordered");
     assert.equal(one.budgetUsdc, String(98n * USDC));
     assert.deepEqual(world.orders, [{ tokenId: "100", units: 58_800_000n }]);
-    assert.equal(one.heldUsdc, String(39_200_000n), "the voided line's stake stays set aside for round 1");
-    const voided = await prisma.bet.findFirstOrThrow({ where: { roundId: 1, proposalIndex: 1 } });
-    assert.equal(voided.status, "void");
+    assert.equal(one.heldUsdc, String(39_200_000n), "the skipped line's stake stays set aside for round 1");
+    const missed = await prisma.bet.findFirstOrThrow({ where: { roundId: 1, proposalIndex: 1 } });
+    assert.deepEqual([missed.status, missed.orderId], ["skipped", "missed"]);
+    assert.deepEqual(world.limits, [0.52], "bought with a two-cent slippage cap");
 
     // Round 2 lands while round 1 is still holding its leftover. It only spends its own stake.
-    await liveRound(2, 50n * USDC, [{ share: 1, startsIn: 3_600_000 }]);
+    await liveRound(2, 50n * USDC, [{ share: 1, startsIn: SOON }]);
     world.collateral += 50n * USDC;
     await live.liveFollowUp();
     assert.equal((await execution(2)).stage, "ordered");
@@ -231,7 +238,7 @@ describe("live follow-up", { skip, concurrency: false }, () => {
   it("records a losing day with nothing to withdraw", async () => {
     const { world, io } = fakeWorld();
     live.useLiveIo(io);
-    await liveRound(3, 10n * USDC, [{ share: 1, startsIn: 3_600_000 }]);
+    await liveRound(3, 10n * USDC, [{ share: 1, startsIn: SOON }]);
     world.collateral = 10n * USDC;
     await live.liveFollowUp();
     await grade(3, "lost");
@@ -244,11 +251,11 @@ describe("live follow-up", { skip, concurrency: false }, () => {
   it("recovers from crashes without paying twice", async () => {
     const { world, io, land } = fakeWorld();
     live.useLiveIo(io);
-    await liveRound(4, 20n * USDC, [{ share: 1, startsIn: 3_600_000 }]);
+    await liveRound(4, 20n * USDC, [{ share: 1, startsIn: SOON }]);
     world.collateral = 20n * USDC;
 
     // A crash after the order went out but before its id was saved: the shares are there, so it isn't re-bought.
-    await prisma.execution.update({ where: { roundId: 4 }, data: { budgetUsdc: String(20n * USDC) } });
+    await prisma.execution.update({ where: { roundId: 4 }, data: { budgetUsdc: String(20n * USDC), heldUsdc: String(20n * USDC) } });
     await prisma.bet.updateMany({ where: { roundId: 4 }, data: { orderId: "placing" } });
     world.collateral = 0n;
     world.shares.set("400", 40n * USDC);
@@ -280,7 +287,7 @@ describe("live follow-up", { skip, concurrency: false }, () => {
   it("re-signs a withdrawal whose nonce went elsewhere", async () => {
     const { world, io } = fakeWorld();
     live.useLiveIo(io);
-    await liveRound(5, 10n * USDC, [{ share: 1, startsIn: 3_600_000 }]);
+    await liveRound(5, 10n * USDC, [{ share: 1, startsIn: SOON }]);
     world.collateral = 10n * USDC;
     await live.liveFollowUp();
     await grade(5, "won");
@@ -295,10 +302,43 @@ describe("live follow-up", { skip, concurrency: false }, () => {
     assert.equal((await execution(5)).stage, "withdrawing");
   });
 
+  it("buys each line just before its game, and sits out one the market turned on", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(7, 30n * USDC, [
+      { share: 0.5, startsIn: SOON },
+      { share: 0.5, startsIn: 5 * 3_600_000 },
+    ]);
+    world.collateral = 30n * USDC;
+    await live.liveFollowUp();
+    let seven = await execution(7);
+    assert.equal(seven.stage, "funding", "the late game's line is still waiting");
+    assert.deepEqual(world.orders.map((order) => order.tokenId), ["700"]);
+    assert.equal(seven.heldUsdc, String(15n * USDC), "the waiting line's half stays reserved");
+
+    // Tomorrow's stake lands meanwhile. It can't touch the half still reserved for round 7.
+    await liveRound(8, 10n * USDC, [{ share: 1, startsIn: SOON }]);
+    world.collateral += 10n * USDC;
+    await live.liveFollowUp();
+    assert.equal((await execution(8)).budgetUsdc, String(10n * USDC));
+    assert.equal(world.collateral, 15n * USDC);
+
+    // Before the late game, its pick's star is ruled out: 50¢ to 38¢.
+    world.prices.set("71".padStart(64, "0"), 0.38);
+    await prisma.proposal.updateMany({ where: { roundId: 7, index: 1 }, data: { gameStart: new Date(Date.now() + SOON) } });
+    await live.liveFollowUp();
+    seven = await execution(7);
+    assert.equal(seven.stage, "ordered");
+    const moved = await prisma.bet.findFirstOrThrow({ where: { roundId: 7, proposalIndex: 1 } });
+    assert.deepEqual([moved.status, moved.orderId, moved.payoutUsdc], ["skipped", "moved", String(15n * USDC)]);
+    assert.equal(seven.heldUsdc, String(15n * USDC), "its stake rides back with the withdrawal");
+    assert.equal(world.orders.length, 2, "nothing was bought for the moved line");
+  });
+
   it("keeps retrying an order until its game starts", async () => {
     const { world, io } = fakeWorld();
     live.useLiveIo(io);
-    await liveRound(6, 10n * USDC, [{ share: 1, startsIn: 3_600_000 }]);
+    await liveRound(6, 10n * USDC, [{ share: 1, startsIn: SOON }]);
     world.collateral = 10n * USDC;
     world.failingTokens.add("600");
     await live.liveFollowUp();

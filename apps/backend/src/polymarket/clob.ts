@@ -6,6 +6,8 @@ export type BuyRequest = {
   tokenId: string;
   negRisk: boolean;
   usdcAmount: number;
+  /** The worst price the order may fill at; above it the order is killed. */
+  limitPrice: number;
 };
 
 type ApiKeyCreds = { key: string; secret: string; passphrase: string };
@@ -15,7 +17,7 @@ type ClobClient = {
   createOrDeriveApiKey(): Promise<ApiKeyCreds>;
   getTickSize(tokenID: string): Promise<string>;
   createAndPostMarketOrder(
-    order: { tokenID: string; amount: number; side: string },
+    order: { tokenID: string; amount: number; side: string; price?: number },
     options: { tickSize: string; negRisk: boolean },
     orderType: string,
   ): Promise<{ success: boolean; errorMsg: string; orderID: string; status: string }>;
@@ -67,16 +69,17 @@ function clobSession(): Promise<{ client: ClobClient; clob: ClobModule }> {
 }
 
 /**
- * Buy an outcome with a fill-or-kill market order: it fills in full right away
- * or spends nothing. A killed order comes back as an unsuccessful response, not
- * an exception, so it's turned into one here.
+ * Buy an outcome with a fill-or-kill market order capped at `limitPrice`: it
+ * fills in full right away at or under that price, or spends nothing. A
+ * killed order comes back as an unsuccessful response, not an exception, so
+ * it's turned into one here.
  */
 export async function placeOutcomeBuy(request: BuyRequest): Promise<{ orderId: string }> {
   assertLiveConfig();
   const { client, clob } = await clobSession();
   const tickSize = await client.getTickSize(request.tokenId);
   const response = await client.createAndPostMarketOrder(
-    { tokenID: request.tokenId, amount: request.usdcAmount, side: clob.Side.BUY },
+    { tokenID: request.tokenId, amount: request.usdcAmount, side: clob.Side.BUY, price: request.limitPrice },
     { tickSize, negRisk: request.negRisk },
     clob.OrderType.FOK,
   );

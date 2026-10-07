@@ -36,10 +36,10 @@ export default async function OpengraphImage() {
       >
         <div style={{ display: "flex", alignItems: "center", gap: 22 }}>
           <div style={{ width: 76, height: 76, borderRadius: 20, background: "#c8ff2e", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <svg width="48" height="48" viewBox="0 0 24 24">
-              <path d="M7.5 10.5V7.8a4.5 4.5 0 0 1 9 0v2.7" fill="none" stroke="#06070c" strokeWidth="2.6" strokeLinecap="round" />
-              <rect x="4.5" y="10" width="15" height="11.5" rx="3" fill="#06070c" />
-              <circle cx="12" cy="15.2" r="1.7" fill="#c8ff2e" />
+            <svg width="56" height="56" viewBox="0 0 32 32">
+              <path d="M10.2 14.5V10.4a5.8 5.8 0 0 1 11.6 0v4.1" fill="none" stroke="#06070c" strokeWidth="3.6" strokeLinecap="round" />
+              <path d="M8.6 13.2h14.8l4.1 4.1v7.8l-4.1 4.1H8.6l-4.1-4.1v-7.8z" fill="#06070c" stroke="#06070c" strokeWidth="1.4" strokeLinejoin="round" />
+              <path d="M10.6 21.3l3.7 3.6 7.2-7.4" fill="none" stroke="#c8ff2e" strokeWidth="3.1" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </div>
           <div style={{ display: "flex", fontSize: 60, fontWeight: 900, letterSpacing: 2, textTransform: "uppercase" }}>

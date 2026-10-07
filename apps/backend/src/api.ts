@@ -302,6 +302,7 @@ export function createApp(): Hono {
         won: round.bets.filter((bet) => bet.status === "won").length,
         lost: round.bets.filter((bet) => bet.status === "lost").length,
         void: round.bets.filter((bet) => bet.status === "void").length,
+        skipped: round.bets.filter((bet) => bet.status === "skipped").length,
         pending: round.bets.filter((bet) => bet.status === "pending").length,
       });
       if (!graded) continue;
@@ -453,6 +454,7 @@ async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundVi
       stakeLamports: bet.stakeLamports,
       stakeUsdc: bet.stakeUsdc,
       entryPrice: bet.entryPrice,
+      filled: bet.orderId !== null && bet.status !== "skipped",
       status: bet.status,
       payoutUsdc: bet.payoutUsdc,
     })),

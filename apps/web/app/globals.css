@@ -256,17 +256,27 @@ a {
   }
 }
 
-/* Ticker bands that cross under the hero. */
+/* The matchup ticker under the hero. */
 .band {
   display: flex;
   width: max-content;
   animation: marquee var(--speed, 60s) linear infinite;
 }
-.band-reverse {
-  animation-direction: reverse;
-}
 .band-wrap:hover .band {
   animation-play-state: paused;
+}
+
+/* The mark's shackle lifts and snaps shut when its link is hovered. */
+.mark-shackle {
+  transform-box: fill-box;
+  transition: transform 0.18s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.group:hover .mark-shackle {
+  transform: translateY(-14%);
+  transition-duration: 0.12s;
+}
+.group:active .mark-shackle {
+  transform: none;
 }
 
 /* The $LOCKR coin turning on its edge. */

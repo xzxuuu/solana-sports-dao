@@ -14,13 +14,14 @@
  * per round and records its progress on `Execution.stage`.
  */
 import type { Bet, Execution, Proposal, Round } from "@prisma/client";
-import { cardsDigest } from "@dao-bet/shared";
+import { ORDER_LEAD_MINUTES, cardsDigest, fillDecision } from "@dao-bet/shared";
 import { prisma } from "./db";
 import { config } from "./config";
 import { exactTally } from "./cards";
 import { roundDistribution } from "./payouts";
 import { lamportsToUsdc, solUsd } from "./prices";
 import { createDepositAddresses, createWithdrawAddresses, bridgeStatus } from "./polymarket/bridge";
+import { fetchPrices } from "./polymarket/gamma";
 import { placeOutcomeBuy } from "./polymarket/clob";
 import { collateralBalance, positionBalance, sendSigned, signCollateralTransfer } from "./polymarket/polygon";
 import { redeemWinningShares } from "./polymarket/redeem";
@@ -149,6 +150,7 @@ async function postTally(roundId: number, proposalCount: number): Promise<void> 
 
 /** Everything the follow-up touches outside the database. Tests swap these for fakes. */
 const io = {
+  fetchPrices,
   collateralBalance,
   positionBalance,
   placeOutcomeBuy,
@@ -214,37 +216,66 @@ function betAmount(budget: bigint, bet: Bet): bigint {
   return (((budget * BigInt(Math.round(bet.stakeShare * 1_000_000))) / 1_000_000n) / CENT) * CENT;
 }
 
-const UNFILLED = "unfilled";
 const PLACING = "placing";
 
 /**
- * Wait for the bridged stake, then spend it on the book in proportion to each
- * line's share. Every round shares one Polygon wallet, so a round only counts
- * collateral that no other round has set aside.
+ * Spend the round's bridged stake on its book, one line at a time, each
+ * shortly before its own game (see `fillDecision`): late news is priced in,
+ * and a line the market turned on since the lock sits out with its stake held
+ * for the withdrawal. Every round shares one Polygon wallet, so a round's
+ * whole budget is reserved from the moment it's fixed, and each order
+ * releases its share.
  */
 async function placeOrders(execution: LiveExecution): Promise<void> {
   const { round } = execution;
   let budget = execution.budgetUsdc === null ? null : BigInt(execution.budgetUsdc);
+  let held = BigInt(execution.heldUsdc);
   if (budget === null) {
     const expected = BigInt(round.stakeUsdc);
-    const others = await prisma.execution.findMany({ where: { mode: "live", stage: "ordered", roundId: { not: round.id } } });
+    const others = await prisma.execution.findMany({
+      where: { mode: "live", stage: { in: ["funding", "ordered"] }, roundId: { not: round.id } },
+    });
     const reserved = others.reduce((sum, other) => sum + BigInt(other.heldUsdc), 0n);
     const balance = await io.collateralBalance();
     const available = balance > reserved ? balance - reserved : 0n;
     // The bridge swaps SOL to collateral at its own rate; anything within half of the estimate has landed.
     if (available * 2n < expected) return;
     budget = available < expected ? available : expected;
-    // Fixed once, so a retry after a partial fill doesn't re-split a smaller balance.
-    await prisma.execution.update({ where: { roundId: round.id }, data: { budgetUsdc: budget.toString() } });
+    held = budget;
+    // Fixed once, so lines bought hours apart all split the same amount.
+    await prisma.execution.update({ where: { roundId: round.id }, data: { budgetUsdc: budget.toString(), heldUsdc: held.toString() } });
   }
 
-  for (const bet of round.bets) {
-    if (bet.orderId && bet.orderId !== PLACING) continue;
+  const now = Date.now();
+  const lines = round.bets.flatMap((bet) => {
     const proposal = round.proposals.find((item) => item.index === bet.proposalIndex);
-    if (!proposal) continue;
+    return proposal && bet.status === "pending" && (bet.orderId === null || bet.orderId === PLACING) ? [{ bet, proposal }] : [];
+  });
+  const due = lines.filter(({ proposal }) => now >= proposal.gameStart.getTime() - ORDER_LEAD_MINUTES * 60_000 && now < proposal.gameStart.getTime());
+  const prices = due.length > 0 ? await io.fetchPrices(due.map(({ proposal }) => proposal.conditionId)).catch(() => new Map<string, number[]>()) : new Map<string, number[]>();
+
+  let waiting = false;
+  let failure: unknown = null;
+  for (const { bet, proposal } of lines) {
+    const amount = betAmount(budget, bet);
     // A crash between sending an order and saving its id: if the shares are there, it filled.
     if (bet.orderId === PLACING && (await io.positionBalance(proposal.tokenId)) > 0n) {
-      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: "recovered" } });
+      held -= amount;
+      await prisma.$transaction([
+        prisma.bet.update({ where: { id: bet.id }, data: { orderId: "recovered" } }),
+        prisma.execution.update({ where: { roundId: round.id }, data: { heldUsdc: held.toString() } }),
+      ]);
+      continue;
+    }
+    const price = prices.get(proposal.conditionId)?.[proposal.outcomeIndex] ?? null;
+    const decision = fillDecision({ now, gameStart: proposal.gameStart.getTime(), lockPrice: proposal.price, price });
+    if (decision.action === "wait") {
+      waiting = true;
+      continue;
+    }
+    if (decision.action === "skip") {
+      // Never bought, so its share of the budget stays held and rides back with the withdrawal.
+      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: decision.reason, status: "skipped", payoutUsdc: bet.stakeUsdc } });
       continue;
     }
     await prisma.bet.update({ where: { id: bet.id }, data: { orderId: PLACING } });
@@ -253,29 +284,25 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
         conditionId: proposal.conditionId,
         tokenId: proposal.tokenId,
         negRisk: proposal.negRisk,
-        usdcAmount: Number(betAmount(budget, bet)) / 1e6,
+        usdcAmount: Number(amount) / 1e6,
+        limitPrice: decision.limit,
       });
-      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: order.orderId } });
+      held -= amount;
+      await prisma.$transaction([
+        prisma.bet.update({ where: { id: bet.id }, data: { orderId: order.orderId, entryPrice: price ?? bet.entryPrice } }),
+        prisma.execution.update({ where: { roundId: round.id }, data: { heldUsdc: held.toString() } }),
+      ]);
     } catch (error) {
-      // Orders are fill-or-kill, so a failed one spent nothing. Keep trying until the game starts,
-      // then give up on the line: its stake rides back with the withdrawal.
-      if (Date.now() < proposal.gameStart.getTime()) {
-        await prisma.bet.update({ where: { id: bet.id }, data: { orderId: null } });
-        throw error;
-      }
-      await prisma.bet.update({
-        where: { id: bet.id },
-        data: { orderId: UNFILLED, status: "void", payoutUsdc: bet.stakeUsdc },
-      });
+      // Orders are fill-or-kill, so a failed one spent nothing. It's tried again next tick
+      // until its game starts, then sits out. The other lines carry on meanwhile.
+      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: null } });
+      waiting = true;
+      failure ??= error;
     }
   }
 
-  const bets = await prisma.bet.findMany({ where: { roundId: round.id } });
-  const spent = bets.filter((bet) => bet.orderId !== UNFILLED).reduce((sum, bet) => sum + betAmount(budget, bet), 0n);
-  await prisma.execution.update({
-    where: { roundId: round.id },
-    data: { stage: "ordered", heldUsdc: (budget - spent).toString() },
-  });
+  if (!waiting) await prisma.execution.update({ where: { roundId: round.id }, data: { stage: "ordered" } });
+  if (failure) throw failure;
 }
 
 /**
@@ -292,7 +319,7 @@ async function redeemAndWithdraw(execution: LiveExecution): Promise<void> {
   if (execution.withdrawRaw === null) {
     let proceeds = 0n;
     for (const bet of round.bets) {
-      if (!bet.orderId || bet.orderId === UNFILLED) continue;
+      if (!bet.orderId || bet.status === "skipped") continue;
       if (bet.status === "lost") {
         if (bet.payoutUsdc !== "0") await prisma.bet.update({ where: { id: bet.id }, data: { payoutUsdc: "0" } });
         continue;

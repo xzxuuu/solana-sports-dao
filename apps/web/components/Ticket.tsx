@@ -14,6 +14,8 @@ type Line = {
   winUsd: number;
   status: BetView["status"] | "preview";
   payoutUsd: number;
+  /** Bought on the market yet. Lines are bought shortly before their own game. */
+  filled: boolean;
 };
 
 /**
@@ -42,13 +44,13 @@ export function Ticket({
         const proposal = byIndex.get(bet.index);
         if (!proposal) return [];
         const stakeUsd = usdc(bet.stakeUsdc);
-        return [{ proposal, crowd: bet.crowd, share: bet.stakeShare, stakeUsd, winUsd: stakeUsd / bet.entryPrice, status: bet.status, payoutUsd: usdc(bet.payoutUsdc) }];
+        return [{ proposal, crowd: bet.crowd, share: bet.stakeShare, stakeUsd, winUsd: stakeUsd / bet.entryPrice, status: bet.status, payoutUsd: usdc(bet.payoutUsdc), filled: bet.filled }];
       })
     : buildBook(source).flatMap((line) => {
         const proposal = byIndex.get(line.index);
         if (!proposal) return [];
         const stakeUsd = potUsd * line.stakeShare;
-        return [{ proposal, crowd: line.crowd, share: line.stakeShare, stakeUsd, winUsd: stakeUsd / proposal.price, status: "preview" as const, payoutUsd: 0 }];
+        return [{ proposal, crowd: line.crowd, share: line.stakeShare, stakeUsd, winUsd: stakeUsd / proposal.price, status: "preview" as const, payoutUsd: 0, filled: false }];
       });
 
   const near = placed
@@ -98,9 +100,19 @@ export function Ticket({
                   </div>
                   {line.status !== "preview" && line.status !== "pending" ? <Stamp status={line.status} /> : null}
                   <div className="text-right">
-                    <p className={`numeral text-xl leading-none ${line.status === "lost" ? "text-mute line-through decoration-loss/70" : ""}`}>{money(line.stakeUsd)}</p>
+                    <p className={`numeral text-xl leading-none ${line.status === "lost" || line.status === "skipped" ? "text-mute line-through decoration-loss/70" : ""}`}>{money(line.stakeUsd)}</p>
                     <p className="mt-1 text-xs tabular-nums text-volt">
-                      {line.status === "lost" ? <span className="text-loss">lost</span> : line.status === "won" || line.status === "void" ? `paid ${money(line.payoutUsd)}` : `wins ${money(line.winUsd)}`}
+                      {line.status === "lost" ? (
+                        <span className="text-loss">lost</span>
+                      ) : line.status === "skipped" ? (
+                        <span className="text-mute">refunded</span>
+                      ) : line.status === "won" || line.status === "void" ? (
+                        `paid ${money(line.payoutUsd)}`
+                      ) : line.status === "pending" && !line.filled ? (
+                        <span className="text-mute">buys at kickoff</span>
+                      ) : (
+                        `wins ${money(line.winUsd)}`
+                      )}
                     </p>
                   </div>
                 </div>
@@ -153,13 +165,14 @@ function bubbleReason(proposal: ProposalView, all: ProposalView[], filled: numbe
   return `${proposal.crowd.toFixed(0)}%`;
 }
 
-function Stamp({ status }: { status: "won" | "lost" | "void" }) {
+function Stamp({ status }: { status: "won" | "lost" | "void" | "skipped" }) {
   const styles = {
     won: "border-volt text-volt",
     lost: "border-loss text-loss",
     void: "border-mute text-mute",
+    skipped: "border-mute text-mute",
   };
-  const label = { won: "Won", lost: "Lost", void: "Push" };
+  const label = { won: "Won", lost: "Lost", void: "Push", skipped: "Sat out" };
   return (
     <span className={`pointer-events-none shrink-0 animate-stamp rounded-md border-2 px-1.5 py-0.5 font-display text-sm font-black uppercase tracking-widest ${styles[status]}`}>
       {label[status]}

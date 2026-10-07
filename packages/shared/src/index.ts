@@ -4,3 +4,4 @@ export * from "./types";
 export * from "./names";
 export * from "./ballot";
 export * from "./samples";
+export * from "./fills";

@@ -34,6 +34,8 @@ enum BetStatus {
   won
   lost
   void
+  /// Never bought: the market turned on it after the lock, or it couldn't fill before its game. Its stake comes back.
+  skipped
 }
 
 model Round {

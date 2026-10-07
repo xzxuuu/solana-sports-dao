@@ -1,8 +1,8 @@
 import type { Proposal, Round, Sport } from "@prisma/client";
-import { MAX_GAMES, SPORT_CATEGORIES, buildBook } from "@dao-bet/shared";
+import { MAX_GAMES, ORDER_LEAD_MINUTES, SPORT_CATEGORIES, buildBook, fillDecision } from "@dao-bet/shared";
 import { prisma } from "../db";
 import { config } from "../config";
-import { fetchCandidateGames, fetchResults, sideResult, type CandidateGame } from "../polymarket/gamma";
+import { fetchCandidateGames, fetchPrices, fetchResults, sideResult, type CandidateGame } from "../polymarket/gamma";
 import { lamportsToUsdc, solUsd } from "../prices";
 import { executeLiveBook, liveFollowUp, syncLiveRound } from "../live";
 import { invalidateScoreboard } from "../api";
@@ -21,6 +21,7 @@ export async function tick(): Promise<void> {
   try {
     await step("close", closeDueRound);
     await step("slate", maintainOpenRound);
+    if (config.executionMode === "paper") await step("fills", fillPaperBets);
     await step("results", resolveResults);
     await step("logos", refreshLogos);
     if (config.executionMode === "live") await step("live", liveFollowUp);
@@ -281,6 +282,38 @@ export function splitStake(stake: bigint, weights: number[]): bigint[] {
  * Grade every side of every closed slate from Polymarket's own resolution, so
  * the book settles on real results and every pick on the leaderboard counts.
  */
+/**
+ * Paper mode's stand-in for the live keeper's orders. Each line is bought
+ * shortly before its own game at the price then, so news after the lock is
+ * priced in; a line the market turned on since the lock sits out and its
+ * stake comes back. Live mode applies the same rule in `live.ts`.
+ */
+async function fillPaperBets(): Promise<void> {
+  const now = Date.now();
+  const open = await prisma.bet.findMany({
+    where: { status: "pending", orderId: null, round: { execution: { mode: "paper" } } },
+    include: { round: { include: { proposals: true } } },
+  });
+  const due = open.flatMap((bet) => {
+    const proposal = bet.round.proposals.find((item) => item.index === bet.proposalIndex);
+    return proposal && now >= proposal.gameStart.getTime() - ORDER_LEAD_MINUTES * 60_000 ? [{ bet, proposal }] : [];
+  });
+  if (due.length === 0) return;
+  const live = due.filter(({ proposal }) => now < proposal.gameStart.getTime()).map(({ proposal }) => proposal.conditionId);
+  const prices = live.length > 0 ? await fetchPrices(live).catch(() => new Map<string, number[]>()) : new Map<string, number[]>();
+  for (const { bet, proposal } of due) {
+    const price = prices.get(proposal.conditionId)?.[proposal.outcomeIndex] ?? null;
+    const decision = fillDecision({ now, gameStart: proposal.gameStart.getTime(), lockPrice: proposal.price, price });
+    if (decision.action === "wait") continue;
+    if (decision.action === "buy" && price !== null) {
+      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: "paper", entryPrice: price } });
+    } else if (decision.action === "skip") {
+      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: decision.reason, status: "skipped", payoutUsdc: bet.stakeUsdc } });
+      console.log(`round ${bet.roundId} line ${bet.proposalIndex} sat out (${decision.reason})`);
+    }
+  }
+}
+
 async function resolveResults(): Promise<void> {
   const now = Date.now();
   const due = await prisma.proposal.findMany({
@@ -305,7 +338,11 @@ async function resolveResults(): Promise<void> {
     if (updates.length > 0) invalidateScoreboard();
   }
 
-  const pending = await prisma.bet.findMany({ where: { status: "pending" }, include: { round: { include: { proposals: true } } } });
+  // A line is graded only once it was actually bought; until then it can still sit out.
+  const pending = await prisma.bet.findMany({
+    where: { status: "pending", orderId: { not: null } },
+    include: { round: { include: { proposals: true } } },
+  });
   for (const bet of pending) {
     const proposal = bet.round.proposals.find((item) => item.index === bet.proposalIndex);
     if (!proposal?.result) continue;

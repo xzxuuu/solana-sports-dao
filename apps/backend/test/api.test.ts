@@ -28,6 +28,8 @@ const cid = (n: number) => n.toString(16).padStart(64, "0");
 
 /** Resolved markets the stubbed Gamma will report, keyed by bare condition id. */
 const resolved = new Map<string, [string, string]>();
+/** Live prices the stubbed Gamma will report for markets that haven't resolved. */
+const quotes = new Map<string, [string, string]>();
 
 describe("api", { skip, concurrency: false }, () => {
   let app: App;
@@ -60,7 +62,9 @@ describe("api", { skip, concurrency: false }, () => {
         return Response.json(
           ids.flatMap((id) => {
             const prices = resolved.get(id);
-            return prices ? [{ conditionId: `0x${id}`, closed: true, outcomePrices: JSON.stringify(prices) }] : [];
+            if (prices) return [{ conditionId: `0x${id}`, closed: true, outcomePrices: JSON.stringify(prices) }];
+            const quote = quotes.get(id);
+            return quote ? [{ conditionId: `0x${id}`, closed: false, outcomePrices: JSON.stringify(quote) }] : [];
           }),
         );
       }
@@ -80,6 +84,7 @@ describe("api", { skip, concurrency: false }, () => {
 
   beforeEach(async () => {
     resolved.clear();
+    quotes.clear();
     await prisma.$executeRawUnsafe('TRUNCATE "Round", "Voter" RESTART IDENTITY CASCADE');
     invalidateScoreboard();
   });
@@ -116,6 +121,21 @@ describe("api", { skip, concurrency: false }, () => {
         },
       },
     });
+  }
+
+  /**
+   * Bring a closed round's games to their lead time so its lines get bought at
+   * the quoted prices (the lock prices unless a test moves them), then start them.
+   */
+  async function fillLines(roundId: number, games: number) {
+    for (let game = 0; game < games; game += 1) {
+      const id = cid(roundId * 100 + game);
+      if (!quotes.has(id)) quotes.set(id, ["0.4", "0.6"]);
+    }
+    await prisma.proposal.updateMany({ where: { roundId }, data: { gameStart: new Date(Date.now() + 10 * 60_000) } });
+    await tick();
+    quotes.clear();
+    await prisma.proposal.updateMany({ where: { roundId }, data: { gameStart: new Date(Date.now() - 24 * HOUR) } });
   }
 
   it("validates ballots", async () => {
@@ -167,9 +187,11 @@ describe("api", { skip, concurrency: false }, () => {
     await prisma.round.update({ where: { id: 1 }, data: { endTs: new Date(Date.now() - 1000) } });
     await tick();
     assert.equal((await call("/rounds/1")).json.status, "executed");
+    assert.deepEqual((await call("/rounds/1")).json.bets.map((bet: { filled: boolean }) => bet.filled), [false, false]);
 
-    // A day later the games are over and Polymarket has resolved them.
-    await prisma.proposal.updateMany({ where: { roundId: 1 }, data: { gameStart: new Date(Date.now() - 24 * HOUR) } });
+    // Lines are bought shortly before their games, then a day later Polymarket resolves them.
+    await fillLines(1, 3);
+    assert.deepEqual((await call("/rounds/1")).json.bets.map((bet: { filled: boolean }) => bet.filled), [true, true]);
     resolved.set(cid(100), ["1", "0"]); // side 0 wins
     resolved.set(cid(101), ["1", "0"]); // side 2 wins
     resolved.set(cid(102), ["0.5", "0.5"]); // push
@@ -233,6 +255,41 @@ describe("api", { skip, concurrency: false }, () => {
     const round = (await call("/rounds/1")).json;
     assert.equal(round.status, "executed");
     assert.deepEqual(round.bets.map((bet: { index: number }) => bet.index), [2]);
+  });
+
+  it("sits out a line the market turned on after the lock, and refunds its stake", async () => {
+    await seedRound(1, 2);
+    await call("/ballot", { voter: A, allocations: { 0: 60, 2: 40 } });
+    await prisma.round.update({ where: { id: 1 }, data: { endTs: new Date(Date.now() - 1000) } });
+    await tick();
+    // Before game 0, its pick's star is ruled out: 40¢ to 30¢. Game 1 drifts a cent the other way.
+    quotes.set(cid(100), ["0.3", "0.7"]);
+    quotes.set(cid(101), ["0.41", "0.59"]);
+    await prisma.proposal.updateMany({ where: { roundId: 1, game: 0 }, data: { gameStart: new Date(Date.now() + 10 * 60_000) } });
+    // Game 1 is still hours away, so it isn't bought yet.
+    await prisma.proposal.updateMany({ where: { roundId: 1, game: 1 }, data: { gameStart: new Date(Date.now() + 3 * HOUR) } });
+    await tick();
+    let bets = (await call("/rounds/1")).json.bets as { index: number; status: string; filled: boolean; entryPrice: number; stakeUsdc: string; payoutUsdc: string }[];
+    const moved = bets.find((bet) => bet.index === 0)!;
+    assert.deepEqual([moved.status, moved.filled, moved.payoutUsdc], ["skipped", false, moved.stakeUsdc]);
+    assert.deepEqual([bets.find((bet) => bet.index === 2)!.filled], [false]);
+
+    await prisma.proposal.updateMany({ where: { roundId: 1, game: 1 }, data: { gameStart: new Date(Date.now() + 10 * 60_000) } });
+    await tick();
+    bets = (await call("/rounds/1")).json.bets;
+    const bought = bets.find((bet) => bet.index === 2)!;
+    assert.deepEqual([bought.filled, bought.entryPrice], [true, 0.41], "bought at the price just before the game");
+    quotes.clear();
+
+    await prisma.proposal.updateMany({ where: { roundId: 1 }, data: { gameStart: new Date(Date.now() - 24 * HOUR) } });
+    resolved.set(cid(100), ["1", "0"]); // the skipped pick won anyway; it was never bought
+    resolved.set(cid(101), ["0", "1"]);
+    await tick();
+    const round = (await call("/rounds/1")).json;
+    assert.equal(round.status, "settled");
+    assert.equal(round.payoutUsdc, moved.stakeUsdc, "only the skipped line's stake comes back");
+    const { days } = (await call("/treasury")).json;
+    assert.deepEqual([days[0].won, days[0].lost, days[0].skipped], [0, 1, 1]);
   });
 
   it("limits request size and write rate", async () => {
@@ -339,7 +396,7 @@ describe("api", { skip, concurrency: false }, () => {
       await call("/ballot", card(minnow, { "0": 100 }));
       await prisma.round.update({ where: { id: 1 }, data: { endTs: new Date(Date.now() - 1000) } });
       await tick();
-      await prisma.proposal.updateMany({ where: { roundId: 1 }, data: { gameStart: new Date(Date.now() - 24 * HOUR) } });
+      await fillLines(1, 2);
       resolved.set(cid(100), ["1", "0"]);
       resolved.set(cid(101), ["1", "0"]);
       await tick();

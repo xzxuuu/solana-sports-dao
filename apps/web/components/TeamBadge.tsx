@@ -31,7 +31,7 @@ export function TeamBadge({
       }}
     >
       {logo && !broken ? (
-        // Logos come from Polymarket's CDN; a plain img avoids remote-image config.
+        // Logos come from ESPN's CDN (or Polymarket's); a plain img avoids remote-image config.
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={logo}
