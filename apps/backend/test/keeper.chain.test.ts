@@ -60,6 +60,7 @@ describe("live keeper on a local validator", { skip, concurrency: false, timeout
       SOLANA_RPC_URL: rpc,
       AUTHORITY_KEYPAIR: walletPath,
       GOVERNANCE_MINT: governanceMint.toBase58(),
+      POLYGON_WALLET: "0x00000000000000000000000000000000000000aa",
     });
     keeper = await import("../src/solana/treasury");
     snapshot = await import("../src/solana/snapshot");
@@ -226,7 +227,22 @@ describe("live keeper on a local validator", { skip, concurrency: false, timeout
         .depositFees(new BN(LAMPORTS_PER_SOL))
         .accountsPartial({ payer: authority.publicKey, treasury: keeper.treasuryPda(program.programId), systemProgram: SystemProgram.programId })
         .rpc();
-      await live.syncLiveRound(2);
+      // The bridge has issued a new Solana deposit address since the treasury was set up.
+      // The keeper adopts it before opening, so the stake can't go to the stale one.
+      const issued = Keypair.generate().publicKey.toBase58();
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const target = new URL(String(input));
+        if (target.hostname !== "bridge.polymarket.com") return realFetch(input, init);
+        assert.equal(target.pathname, "/deposit");
+        return Response.json({ address: { evm: "0x00000000000000000000000000000000000000bb", svm: issued } });
+      }) as typeof fetch;
+      try {
+        await live.syncLiveRound(2);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+      assert.equal(await keeper.bridgeDepositOnChain(), issued);
       await live.syncLiveRound(2);
       const holders = await prisma.holderSnapshot.findMany({ where: { roundId: 2 } });
       assert.equal(holders.length, 2);
@@ -277,7 +293,17 @@ describe("live keeper on a local validator", { skip, concurrency: false, timeout
       const cards = await prisma.card.findMany({ where: { roundId: 2 } });
       const root = cardsDigest(cards.map((card) => ({ voter: card.voter, message: card.message!, signature: card.signature! })));
       await keeper.recordTallyOnChain(2, [50_000n, 30_000n], 800n, root);
-      await live.executeLiveBook(await prisma.round.findUniqueOrThrow({ where: { id: 2 }, include: { proposals: true } }));
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const target = new URL(String(input));
+        if (target.hostname !== "bridge.polymarket.com") return realFetch(input, init);
+        return Response.json({ address: { evm: "0x00000000000000000000000000000000000000bb", svm: issued } });
+      }) as typeof fetch;
+      try {
+        await live.executeLiveBook(await prisma.round.findUniqueOrThrow({ where: { id: 2 }, include: { proposals: true } }));
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+      assert.equal(await connection.getBalance(new PublicKey(issued)), LAMPORTS_PER_SOL, "the stake went to the address the bridge issued");
       assert.notEqual((await prisma.round.findUniqueOrThrow({ where: { id: 2 } })).snapshotRoot, "");
       assert.notEqual(Buffer.from(final.root).toString("hex"), openingRoot, "final weights replaced the opening ones");
 

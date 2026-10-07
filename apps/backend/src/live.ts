@@ -20,13 +20,14 @@ import { config } from "./config";
 import { exactTally } from "./cards";
 import { roundDistribution } from "./payouts";
 import { lamportsToUsdc, solUsd } from "./prices";
-import { createWithdrawAddresses, bridgeStatus } from "./polymarket/bridge";
+import { createDepositAddresses, createWithdrawAddresses, bridgeStatus } from "./polymarket/bridge";
 import { placeOutcomeBuy } from "./polymarket/clob";
 import { collateralBalance, positionBalance, sendSigned, signCollateralTransfer } from "./polymarket/polygon";
 import { redeemWinningShares } from "./polymarket/redeem";
 import { openHolderSnapshot, takeClosingCheck, takeDueChecks } from "./holders";
 import { readGovernanceBalances, snapshotTree } from "./solana/snapshot";
 import {
+  bridgeDepositOnChain,
   createOnChainProposals,
   depositCreatorSurplus,
   distributeOnChain,
@@ -37,11 +38,29 @@ import {
   keeperWallet,
   openOnChainRound,
   recordTallyOnChain,
+  setBridgeDepositOnChain,
   setSnapshotRootOnChain,
 } from "./solana/treasury";
 
+/**
+ * Make sure execute_book will send the stake to the bridge address Polymarket
+ * issues for the keeper's Polygon wallet today. A stale address would send
+ * the day's stake somewhere nobody can credit it.
+ */
+async function ensureBridgeDeposit(): Promise<void> {
+  const { svm } = await createDepositAddresses(config.polygonWallet as `0x${string}`);
+  if (!svm) throw new Error("the bridge didn't return a Solana deposit address");
+  if ((await bridgeDepositOnChain()) !== svm) {
+    await setBridgeDepositOnChain(svm);
+    console.log(`bridge deposit address updated to ${svm}`);
+  }
+}
+
 export async function syncLiveRound(roundId: number): Promise<void> {
-  if (!(await fetchOnChainRound(roundId))) await openOnChainRound(roundId);
+  if (!(await fetchOnChainRound(roundId))) {
+    await ensureBridgeDeposit();
+    await openOnChainRound(roundId);
+  }
   const round = await prisma.round.findUniqueOrThrow({ where: { id: roundId } });
   if (round.samplesTaken === 0) {
     const balances = await readGovernanceBalances();
@@ -77,6 +96,7 @@ export async function executeLiveBook(round: Round & { proposals: Proposal[] }):
       await publishSnapshotRoot(round.id);
       await postTally(round.id, existing.proposalCount);
     }
+    await ensureBridgeDeposit();
     onChain = await executeOnChainBook(round.id);
   }
   // The chain is the record of which cards were tallied; keep the published root in step with it.

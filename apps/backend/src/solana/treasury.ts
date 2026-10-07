@@ -169,6 +169,20 @@ export async function recordTallyOnChain(roundId: number, votes: bigint[], total
     .rpc();
 }
 
+/** Where execute_book will send the stake. */
+export async function bridgeDepositOnChain(): Promise<string> {
+  const { program } = requireEngine();
+  return (await accounts(program).treasury.fetch(treasuryPda(program.programId))).polymarketSvmDeposit.toBase58();
+}
+
+export async function setBridgeDepositOnChain(deposit: string): Promise<string> {
+  const { program, authority } = requireEngine();
+  return program.methods
+    .setBridgeDeposit(new PublicKey(deposit))
+    .accountsPartial({ authority: authority.publicKey, treasury: treasuryPda(program.programId) })
+    .rpc();
+}
+
 export async function executeOnChainBook(roundId: number): Promise<OnChainRound> {
   const { program } = requireEngine();
   const programId = program.programId;

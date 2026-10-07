@@ -81,7 +81,7 @@ Merkle leaf (on-chain and in `packages/shared/src/merkle.ts`): SHA-256 of `pubke
 `EXECUTION_MODE=live` refuses to boot without `POLYGON_PRIVATE_KEY`, `POLYGON_WALLET`, `AUTHORITY_KEYPAIR`, `SOLANA_RPC_URL`, `GOVERNANCE_MINT`, and `COLLATERAL_TOKEN`. The keeper in `apps/backend/src/live.ts`:
 
 1. Opens each round on chain with a holder snapshot (also stored as `HolderSnapshot` rows that weigh cards), and creates a proposal per slate side.
-2. At the close, posts the signed cards with `record_tally`, calls `execute_book`, and records the bets.
+2. At the close, posts the signed cards with `record_tally`, calls `execute_book`, and records the bets. Before opening and before executing, it asks the bridge for the keeper wallet's current Solana deposit address and updates the treasury with `set_bridge_deposit` if it changed, so the stake never goes to a stale address.
 3. `funding`: once bridged collateral lands on Polygon, fixes the round's budget and buys each line through CLOB V2 (`@polymarket/clob-client-v2`, imported on demand). Orders are fill-or-kill; a line that still can't fill when its game starts is voided and its stake rides back with the withdrawal.
 4. `ordered`: after every line resolves, redeems the round's shares (CTF for standard markets, NegRiskAdapter for neg-risk ones like soccer) and sends its unspent budget plus redemptions to a bridge withdraw address that pays the keeper's Solana wallet. Only one round withdraws at a time.
 5. `withdrawing`: when the bridge reports it complete, moves the USDC into the dividend vault and publishes the claim root with `distribute_winnings`, in one transaction.
