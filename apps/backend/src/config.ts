@@ -1,5 +1,6 @@
 import dotenv from "dotenv";
 import path from "path";
+import { privateKeyToAccount } from "viem/accounts";
 
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 dotenv.config();
@@ -66,5 +67,11 @@ export function assertLiveConfig(): void {
     throw new Error(
       `live mode is missing ${missing.map(([key]) => key).join(", ")}`,
     );
+  }
+  // The bridge deposits to POLYGON_WALLET, while the keeper trades, redeems, and withdraws from
+  // the private key's own address. If they differ, the stake lands where the keeper can't spend it.
+  const signer = privateKeyToAccount(config.polygonPrivateKey as `0x${string}`).address;
+  if (signer.toLowerCase() !== config.polygonWallet.toLowerCase()) {
+    throw new Error(`POLYGON_WALLET (${config.polygonWallet}) must be the address of POLYGON_PRIVATE_KEY (${signer})`);
   }
 }

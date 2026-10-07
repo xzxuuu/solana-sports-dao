@@ -1,4 +1,5 @@
 import { config, assertLiveConfig } from "../config";
+import { polygonClients } from "./polygon";
 
 export type BuyRequest = {
   conditionId: string;
@@ -7,59 +8,80 @@ export type BuyRequest = {
   usdcAmount: number;
 };
 
+type ApiKeyCreds = { key: string; secret: string; passphrase: string };
+
+/** The slice of `@polymarket/clob-client-v2` (1.2) the keeper uses. */
+type ClobClient = {
+  createOrDeriveApiKey(): Promise<ApiKeyCreds>;
+  getTickSize(tokenID: string): Promise<string>;
+  createAndPostMarketOrder(
+    order: { tokenID: string; amount: number; side: string },
+    options: { tickSize: string; negRisk: boolean },
+    orderType: string,
+  ): Promise<{ success: boolean; errorMsg: string; orderID: string; status: string }>;
+};
+type ClobModule = {
+  ClobClient: new (options: {
+    host: string;
+    chain: number;
+    signer: unknown;
+    creds?: ApiKeyCreds;
+    signatureType?: number;
+    funderAddress?: string;
+    throwOnError?: boolean;
+  }) => ClobClient;
+  Side: { BUY: string };
+  OrderType: { FOK: string };
+};
+
+/** Orders are signed by the keeper's own key and paid from that same wallet. */
+const SIGNATURE_TYPE_EOA = 0;
+
+let session: Promise<{ client: ClobClient; clob: ClobModule }> | null = null;
+
 /**
- * Live orders go through CLOB V2 (`@polymarket/clob-client-v2`): pUSD collateral,
- * EIP-712 domain version 2, and the market's neg-risk flag. The package is
- * imported on demand so paper mode never needs it installed.
+ * An authenticated CLOB V2 client: the wallet signs once to derive API
+ * credentials, then a second client trades with them. The package is imported
+ * on demand so paper mode never needs it installed.
+ */
+function clobSession(): Promise<{ client: ClobClient; clob: ClobModule }> {
+  session ??= (async () => {
+    const specifier = "@polymarket/clob-client-v2";
+    const clob = (await import(specifier)) as ClobModule;
+    const { account, wallet } = polygonClients();
+    const base = { host: config.clobUrl, chain: 137, signer: wallet };
+    const creds = await new clob.ClobClient(base).createOrDeriveApiKey();
+    const client = new clob.ClobClient({
+      ...base,
+      creds,
+      signatureType: SIGNATURE_TYPE_EOA,
+      funderAddress: account.address,
+      throwOnError: true,
+    });
+    return { client, clob };
+  })().catch((error: unknown) => {
+    session = null;
+    throw error;
+  });
+  return session;
+}
+
+/**
+ * Buy an outcome with a fill-or-kill market order: it fills in full right away
+ * or spends nothing. A killed order comes back as an unsuccessful response, not
+ * an exception, so it's turned into one here.
  */
 export async function placeOutcomeBuy(request: BuyRequest): Promise<{ orderId: string }> {
   assertLiveConfig();
-
-  const specifier = "@polymarket/clob-client-v2";
-  const clob = (await import(specifier)) as {
-    ClobClient: new (args: {
-      host: string;
-      chain: number;
-      signer: unknown;
-    }) => {
-      createOrDeriveApiKey: () => Promise<unknown>;
-      createAndPostMarketOrder?: (
-        order: {
-          tokenID: string;
-          amount: number;
-          side: string;
-          orderType: string;
-        },
-        options: { negRisk: boolean },
-      ) => Promise<{ orderID?: string; orderId?: string }>;
-      createAndPostOrder?: (
-        order: Record<string, unknown>,
-        options: { negRisk: boolean },
-      ) => Promise<{ orderID?: string; orderId?: string }>;
-    };
-    Side: { BUY: string };
-    OrderType: { FOK: string };
-  };
-  const { privateKeyToAccount } = await import("viem/accounts");
-  const account = privateKeyToAccount(config.polygonPrivateKey as `0x${string}`);
-  const client = new clob.ClobClient({
-    host: config.clobUrl,
-    chain: 137,
-    signer: account,
-  });
-  await client.createOrDeriveApiKey();
-
-  const order = {
-    tokenID: request.tokenId,
-    amount: request.usdcAmount,
-    side: clob.Side.BUY,
-    orderType: clob.OrderType.FOK,
-  };
-  const posted = client.createAndPostMarketOrder
-    ? await client.createAndPostMarketOrder(order, { negRisk: request.negRisk })
-    : await client.createAndPostOrder?.(order, { negRisk: request.negRisk });
-  if (!posted) {
-    throw new Error("CLOB client has no market-order method");
+  const { client, clob } = await clobSession();
+  const tickSize = await client.getTickSize(request.tokenId);
+  const response = await client.createAndPostMarketOrder(
+    { tokenID: request.tokenId, amount: request.usdcAmount, side: clob.Side.BUY },
+    { tickSize, negRisk: request.negRisk },
+    clob.OrderType.FOK,
+  );
+  if (!response.success || !response.orderID) {
+    throw new Error(`order for ${request.tokenId} didn't fill: ${response.errorMsg || response.status || "no reason given"}`);
   }
-  return { orderId: posted.orderID ?? posted.orderId ?? "submitted" };
+  return { orderId: response.orderID };
 }

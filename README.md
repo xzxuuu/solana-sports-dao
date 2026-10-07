@@ -90,6 +90,10 @@ Rounds overlap, and all of them share one Polygon wallet, so each execution keep
 
 With `NEXT_PUBLIC_EXECUTION_MODE=live`, the board identifies pickers by wallet and signs cards with `signMessage`, and name changes are signed too. The close picks up wherever a crash left it: a tally already on chain isn't posted twice, an execute already on chain is recorded rather than retried, and the published cards root is restored from chain.
 
+One-time Polygon setup for the keeper's wallet, which trades as a plain EOA (signature type 0, paying from its own address). `POLYGON_WALLET` must be the address of `POLYGON_PRIVATE_KEY` (live mode refuses to boot otherwise). Install `@polymarket/clob-client-v2@1.2` in `apps/backend`. Approve the collateral token (`COLLATERAL_TOKEN`, pUSD) for the CTF Exchange and Neg Risk CTF Exchange, and call `setApprovalForAll` on the CTF contract for the NegRiskAdapter so neg-risk winnings can redeem. Keep a little POL for gas. Market buys have a $1 minimum, so a line smaller than that can't fill and is voided at game start.
+
+The follow-up's bookkeeping (overlapping rounds, crashes mid-order and mid-withdrawal, unfilled lines) is tested against a fake wallet, bridge, and program in `apps/backend/test/live.test.ts`. The CLOB, bridge, and Polygon calls themselves have not run against real money yet.
+
 The Solana half of this (steps 1, 2, and 5 plus holder claims) is tested against the real program on a local validator by `apps/backend/test/keeper.chain.test.ts`.
 
 **The Polymarket half (steps 3 and 4) has not been run with real keys.** Treat it as written-to-spec until it has been exercised with a small mainnet stake.

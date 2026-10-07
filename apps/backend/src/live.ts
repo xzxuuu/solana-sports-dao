@@ -183,9 +183,15 @@ async function advance(roundId: number): Promise<void> {
 
 type LiveExecution = Execution & { round: Round & { bets: Bet[]; proposals: Proposal[] } };
 
-/** A bet's share of the round's collateral budget, in base units. */
+const CENT = 10_000n;
+
+/**
+ * A bet's share of the round's collateral budget, in base units, rounded down
+ * to the cent like the CLOB rounds a market buy, so the ledger matches what
+ * was actually spent. The remainder stays in the round's held collateral.
+ */
 function betAmount(budget: bigint, bet: Bet): bigint {
-  return (budget * BigInt(Math.round(bet.stakeShare * 1_000_000))) / 1_000_000n;
+  return (((budget * BigInt(Math.round(bet.stakeShare * 1_000_000))) / 1_000_000n) / CENT) * CENT;
 }
 
 const UNFILLED = "unfilled";
