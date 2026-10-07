@@ -145,18 +145,22 @@ describe("live keeper on a local validator", { skip, concurrency: false, timeout
     assert.deepEqual(executed.book.slice(0, executed.bookLen).map((line) => line.proposalIndex), [0, 3]);
     assert.equal((await connection.getBalance(bridge.publicKey)) - before, 2 * LAMPORTS_PER_SOL);
 
-    // The withdrawal lands in the dividend vault; the keeper publishes a root over the snapshot.
-    const dividend = PublicKey.findProgramAddressSync([Buffer.from("dividend")], program.programId)[0];
-    await mintTo(connection, authority, usdcMint, getAssociatedTokenAddressSync(usdcMint, dividend, true), authority, 5_000_000);
-    const payout = await keeper.unassignedDividendUsdc();
+    // The bridge withdrawal lands in the keeper's own wallet. Distributing moves it into the
+    // dividend vault and publishes a root over the snapshot in one transaction.
+    await keeper.ensureKeeperUsdcAccount();
+    await mintTo(connection, authority, usdcMint, getAssociatedTokenAddressSync(usdcMint, authority.publicKey), authority, 5_000_000);
+    const payout = await keeper.keeperUsdcBalance();
     assert.equal(payout, 5_000_000n);
+    assert.equal(await keeper.unassignedDividendUsdc(), 0n);
     const tree = distribution.distributionTree(
       holders.holders.map((holder) => ({ wallet: holder.wallet, amount: holder.amount.toString() })),
       payout,
     );
     assert.ok(tree);
-    await keeper.distributeOnChain(1, payout, tree.root);
+    await keeper.distributeOnChain(1, payout, tree.root, payout);
+    assert.equal(await keeper.keeperUsdcBalance(), 0n);
     assert.equal(await keeper.unassignedDividendUsdc(), 0n);
+    assert.equal((await keeper.fetchOnChainRound(1))?.payoutUsdc.toString(), payout.toString());
 
     // Each holder collects with the proof the API would serve, through the web app's own claim code,
     // signed by their wallet. The first has no USDC account yet; claimAll creates it in the same approval.

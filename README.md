@@ -78,13 +78,15 @@ Merkle leaf (on-chain and in `packages/shared/src/merkle.ts`): SHA-256 of `pubke
 
 ## Live mode
 
-`EXECUTION_MODE=live` refuses to boot without `POLYGON_PRIVATE_KEY`, `POLYGON_WALLET`, `AUTHORITY_KEYPAIR`, `SOLANA_RPC_URL`, `GOVERNANCE_MINT`, `DIVIDEND_USDC_ACCOUNT`, and `COLLATERAL_TOKEN`. The keeper in `apps/backend/src/live.ts`:
+`EXECUTION_MODE=live` refuses to boot without `POLYGON_PRIVATE_KEY`, `POLYGON_WALLET`, `AUTHORITY_KEYPAIR`, `SOLANA_RPC_URL`, `GOVERNANCE_MINT`, and `COLLATERAL_TOKEN`. The keeper in `apps/backend/src/live.ts`:
 
 1. Opens each round on chain with a holder snapshot (also stored as `HolderSnapshot` rows that weigh cards), and creates a proposal per slate side.
 2. At the close, posts the signed cards with `record_tally`, calls `execute_book`, and records the bets.
-3. `funding`: once bridged collateral lands on Polygon, buys each line through CLOB V2 (`@polymarket/clob-client-v2`, imported on demand).
-4. `ordered`: after every line resolves, redeems winners (CTF for standard markets, NegRiskAdapter for neg-risk ones like soccer) and sends collateral to a Polymarket bridge withdraw address.
-5. `withdrawing`: when that lands in the dividend vault, publishes the claim root with `distribute_winnings`.
+3. `funding`: once bridged collateral lands on Polygon, fixes the round's budget and buys each line through CLOB V2 (`@polymarket/clob-client-v2`, imported on demand). Orders are fill-or-kill; a line that still can't fill when its game starts is voided and its stake rides back with the withdrawal.
+4. `ordered`: after every line resolves, redeems the round's shares (CTF for standard markets, NegRiskAdapter for neg-risk ones like soccer) and sends its unspent budget plus redemptions to a bridge withdraw address that pays the keeper's Solana wallet. Only one round withdraws at a time.
+5. `withdrawing`: when the bridge reports it complete, moves the USDC into the dividend vault and publishes the claim root with `distribute_winnings`, in one transaction.
+
+Rounds overlap, and all of them share one Polygon wallet, so each execution keeps its own ledger: the budget it took, the collateral it still holds, and what each share redeemed for. A round counts only collateral no other round holds, and withdraws only what it's owed. Each step records what it's about to do before doing it, so a crash can't double-spend: an order marked in flight is checked against the wallet's shares before it's retried, and the withdrawal is signed and saved before it's sent, so a retry resends the same transaction (or re-signs only if its nonce went elsewhere).
 
 With `NEXT_PUBLIC_EXECUTION_MODE=live`, the board identifies pickers by wallet and signs cards with `signMessage`, and name changes are signed too. The close picks up wherever a crash left it: a tally already on chain isn't posted twice, an execute already on chain is recorded rather than retried, and the published cards root is restored from chain.
 

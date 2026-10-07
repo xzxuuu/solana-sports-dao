@@ -1,5 +1,5 @@
 import { AnchorProvider, BN, Program, Wallet } from "@coral-xyz/anchor";
-import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { createAssociatedTokenAccountIdempotent, createTransferInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import fs from "fs";
 import path from "path";
@@ -62,6 +62,7 @@ type OnChainRound = {
   book: { proposalIndex: number; stakeLamports: BN }[];
   bookLen: number;
   stakeLamports: BN;
+  payoutUsdc: BN;
 };
 
 // Anchor's generated account namespace is untyped without the IDL's TS types.
@@ -217,21 +218,58 @@ export async function unassignedDividendUsdc(): Promise<bigint> {
   return balance > accounted ? balance - accounted : 0n;
 }
 
-export async function distributeOnChain(roundId: number, payoutUsdc: bigint, root: Uint8Array): Promise<string> {
+/**
+ * The Solana wallet bridge withdrawals pay out to. It's the keeper's own
+ * wallet: the bridge delivers to a wallet's USDC account, so it can't pay the
+ * program's vault directly, and routing through the keeper lets the deposit
+ * and the claim root land in one transaction.
+ */
+export function keeperWallet(): string {
+  return requireEngine().authority.publicKey.toBase58();
+}
+
+/** Make sure the keeper's USDC account exists before a withdrawal is pointed at it. */
+export async function ensureKeeperUsdcAccount(): Promise<void> {
+  const { program, authority, connection } = requireEngine();
+  const treasury = await accounts(program).treasury.fetch(treasuryPda(program.programId));
+  await createAssociatedTokenAccountIdempotent(connection, authority, treasury.usdcMint, authority.publicKey);
+}
+
+/** USDC waiting in the keeper's wallet, normally a withdrawal that hasn't been distributed yet. */
+export async function keeperUsdcBalance(): Promise<bigint> {
+  const { program, authority, connection } = requireEngine();
+  const treasury = await accounts(program).treasury.fetch(treasuryPda(program.programId));
+  const account = getAssociatedTokenAddressSync(treasury.usdcMint, authority.publicKey);
+  const balance = await connection.getTokenAccountBalance(account).catch(() => null);
+  return balance ? BigInt(balance.value.amount) : 0n;
+}
+
+/**
+ * Publish a round's claim root. `depositUsdc` moves that much from the
+ * keeper's wallet into the dividend vault in the same transaction, so the
+ * money and the root it pays out can't land one without the other.
+ */
+export async function distributeOnChain(roundId: number, payoutUsdc: bigint, root: Uint8Array, depositUsdc = 0n): Promise<string> {
   const { program, authority } = requireEngine();
   const programId = program.programId;
   const treasury = await accounts(program).treasury.fetch(treasuryPda(programId));
   const dividend = PublicKey.findProgramAddressSync([Buffer.from("dividend")], programId)[0];
+  const dividendVault = getAssociatedTokenAddressSync(treasury.usdcMint, dividend, true);
+  const deposit =
+    depositUsdc > 0n
+      ? [createTransferInstruction(getAssociatedTokenAddressSync(treasury.usdcMint, authority.publicKey), dividendVault, authority.publicKey, depositUsdc)]
+      : [];
   return program.methods
     .distributeWinnings(new BN(payoutUsdc.toString()), Array.from(root))
     .accountsPartial({
       authority: authority.publicKey,
       treasury: treasuryPda(programId),
       round: roundPda(programId, roundId),
-      dividendVault: getAssociatedTokenAddressSync(treasury.usdcMint, dividend, true),
+      dividendVault,
       dividendAuthority: dividend,
       usdcMint: treasury.usdcMint,
     })
+    .preInstructions(deposit)
     .rpc();
 }
 

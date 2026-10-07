@@ -175,4 +175,13 @@ model Execution {
   stage     String  @default("funding")
   signature String?
   detail    String?
+  /// Collateral set aside for this round's orders, fixed when they're first placed.
+  budgetUsdc   String?
+  /// Unspent budget still sitting in the shared Polygon wallet on this round's behalf.
+  heldUsdc     String  @default("0")
+  /// The withdrawal back to Solana, signed before it's sent so a crash can resend the same transaction.
+  withdrawUsdc String?
+  withdrawTo   String?
+  withdrawTx   String?
+  withdrawRaw  String?
 }

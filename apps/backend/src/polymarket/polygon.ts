@@ -1,4 +1,4 @@
-import { createPublicClient, createWalletClient, http, parseAbi } from "viem";
+import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseAbi, parseTransaction } from "viem";
 import { polygon } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
 import { config } from "../config";
@@ -30,16 +30,47 @@ export async function collateralBalance(): Promise<bigint> {
   return reader.readContract({ address: collateral(), abi: erc20, functionName: "balanceOf", args: [account.address] });
 }
 
-export async function sendCollateral(to: string, amount: bigint): Promise<string> {
-  const { wallet, reader } = polygonClients();
-  const hash = await wallet.writeContract({
-    address: collateral(),
-    abi: erc20,
-    functionName: "transfer",
-    args: [to as `0x${string}`, amount],
+/**
+ * Sign a collateral transfer without sending it. The caller stores the raw
+ * transaction first, so after a crash it resends the same transaction (same
+ * nonce) rather than signing a second payment.
+ */
+export async function signCollateralTransfer(to: string, amount: bigint): Promise<{ hash: `0x${string}`; raw: `0x${string}` }> {
+  const { account, wallet } = polygonClients();
+  const request = await wallet.prepareTransactionRequest({
+    account,
+    chain: polygon,
+    to: collateral(),
+    data: encodeFunctionData({ abi: erc20, functionName: "transfer", args: [to as `0x${string}`, amount] }),
   });
-  await reader.waitForTransactionReceipt({ hash });
-  return hash;
+  const raw = await wallet.signTransaction(request);
+  return { hash: keccak256(raw), raw };
+}
+
+/**
+ * Get a signed transaction mined. Returns "mined" once it has a successful
+ * receipt, or "stale" if its nonce went to a different transaction, so it can
+ * never land and is safe to re-sign.
+ */
+export async function sendSigned(raw: `0x${string}`, hash: `0x${string}`): Promise<"mined" | "stale"> {
+  const { account, reader } = polygonClients();
+  const receipt = await reader.getTransactionReceipt({ hash }).catch(() => null);
+  if (receipt) {
+    if (receipt.status !== "success") throw new Error(`polygon transaction ${hash} reverted`);
+    return "mined";
+  }
+  try {
+    await reader.sendRawTransaction({ serializedTransaction: raw });
+  } catch (error) {
+    const { nonce } = parseTransaction(raw);
+    const used = await reader.getTransactionCount({ address: account.address, blockTag: "latest" });
+    if (nonce !== undefined && used > nonce && !(await reader.getTransactionReceipt({ hash }).catch(() => null))) return "stale";
+    // Already known to the node is fine; anything else is a real failure.
+    if (!/already known|known transaction/i.test(String(error))) throw error;
+  }
+  const mined = await reader.waitForTransactionReceipt({ hash });
+  if (mined.status !== "success") throw new Error(`polygon transaction ${hash} reverted`);
+  return "mined";
 }
 
 /** Outcome-token balance held by the Polygon wallet. */

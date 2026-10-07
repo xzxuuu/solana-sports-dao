@@ -1,0 +1,314 @@
+/**
+ * The live keeper's follow-up (orders, redemption, withdrawal, distribution)
+ * against a real Postgres database and a fake Polygon wallet, bridge, and
+ * program. Set TEST_DATABASE_URL (a throwaway database; tables are truncated).
+ */
+import assert from "node:assert/strict";
+import { before, beforeEach, describe, it } from "node:test";
+import { BN } from "@coral-xyz/anchor";
+import { Keypair } from "@solana/web3.js";
+
+const url = process.env.TEST_DATABASE_URL;
+const skip = !url
+  ? "TEST_DATABASE_URL is not set"
+  : !/test/i.test(new URL(url).pathname)
+    ? "TEST_DATABASE_URL must name a test database (its name has to contain \"test\")"
+    : false;
+if (url) process.env.DATABASE_URL = url;
+
+const USDC = 1_000_000n;
+const HOLDERS = [Keypair.generate().publicKey.toBase58(), Keypair.generate().publicKey.toBase58()];
+
+/** Everything outside the database: one Polygon wallet, the bridge, and the program. */
+function fakeWorld() {
+  const world = {
+    collateral: 0n,
+    shares: new Map<string, bigint>(),
+    orders: [] as { tokenId: string; units: bigint }[],
+    failingTokens: new Set<string>(),
+    signed: new Map<string, { to: string; amount: bigint }>(),
+    mined: new Set<string>(),
+    /** What sendSigned does next: "send", "throw" (a crash after signing), or "stale". */
+    sendQueue: [] as ("throw" | "stale")[],
+    bridge: new Map<string, { status: string }[]>(),
+    keeperUsdc: 0n,
+    chain: new Map<number, { status: Record<string, object>; payoutUsdc: bigint }>(),
+    distributions: [] as { roundId: number; payout: bigint; deposit: bigint }[],
+  };
+  let counter = 0;
+  const io = {
+    collateralBalance: async () => world.collateral,
+    positionBalance: async (tokenId: string) => world.shares.get(tokenId) ?? 0n,
+    // Every line trades at 50 cents, so each dollar buys two shares.
+    placeOutcomeBuy: async (request: { tokenId: string; usdcAmount: number }) => {
+      if (world.failingTokens.has(request.tokenId)) throw new Error("no liquidity to fill");
+      const units = BigInt(Math.round(request.usdcAmount * 1e6));
+      assert.ok(units <= world.collateral, "an order spent collateral the wallet doesn't have");
+      world.collateral -= units;
+      world.shares.set(request.tokenId, (world.shares.get(request.tokenId) ?? 0n) + units * 2n);
+      world.orders.push({ tokenId: request.tokenId, units });
+      return { orderId: `order-${(counter += 1)}` };
+    },
+    redeemWinningShares: async (proposal: { tokenId: string }) => {
+      world.collateral += world.shares.get(proposal.tokenId) ?? 0n;
+      world.shares.set(proposal.tokenId, 0n);
+      return `0xredeem${(counter += 1)}`;
+    },
+    createWithdrawAddresses: async () => ({ evm: `0xbridge${(counter += 1)}`, svm: "" }),
+    signCollateralTransfer: async (to: string, amount: bigint) => {
+      const hash = `0x${(counter += 1).toString(16).padStart(64, "0")}` as `0x${string}`;
+      world.signed.set(hash, { to, amount });
+      return { hash, raw: hash };
+    },
+    sendSigned: async (_raw: `0x${string}`, hash: `0x${string}`) => {
+      const next = world.sendQueue.shift();
+      if (next === "stale") return "stale" as const;
+      const transfer = world.signed.get(hash);
+      assert.ok(transfer);
+      if (!world.mined.has(hash)) {
+        world.mined.add(hash);
+        world.collateral -= transfer.amount;
+        world.bridge.set(transfer.to, [{ status: "PROCESSING" }]);
+      }
+      if (next === "throw") throw new Error("connection reset after broadcast");
+      return "mined" as const;
+    },
+    bridgeStatus: async (address: string) => world.bridge.get(address) ?? [],
+    keeperWallet: () => "Keeper1111111111111111111111111111111111111",
+    keeperUsdcBalance: async () => world.keeperUsdc,
+    ensureKeeperUsdcAccount: async () => undefined,
+    fetchOnChainRound: async (roundId: number) => {
+      const round = world.chain.get(roundId) ?? { status: { executed: {} }, payoutUsdc: 0n };
+      return { status: round.status, payoutUsdc: new BN(round.payoutUsdc.toString()) } as never;
+    },
+    distributeOnChain: async (roundId: number, payout: bigint, _root: Uint8Array, deposit = 0n) => {
+      assert.ok(deposit <= world.keeperUsdc, "deposited more than the keeper holds");
+      world.keeperUsdc -= deposit;
+      world.chain.set(roundId, { status: payout > 0n ? { settledWin: {} } : { settledLoss: {} }, payoutUsdc: payout });
+      world.distributions.push({ roundId, payout, deposit });
+      return `sig-${roundId}`;
+    },
+    depositCreatorSurplus: async () => null,
+  };
+  /** The bridge finishes every withdrawal in flight and the USDC lands with the keeper. */
+  const land = () => {
+    for (const [address, transfers] of world.bridge) {
+      if (transfers.every((transfer) => transfer.status === "COMPLETED")) continue;
+      world.bridge.set(address, [{ status: "COMPLETED" }]);
+      const sent = [...world.signed.entries()].find(([hash, transfer]) => transfer.to === address && world.mined.has(hash));
+      if (sent) world.keeperUsdc += sent[1].amount;
+    }
+  };
+  return { world, io, land };
+}
+
+describe("live follow-up", { skip, concurrency: false }, () => {
+  let prisma: typeof import("../src/db").prisma;
+  let live: typeof import("../src/live");
+
+  before(async () => {
+    ({ prisma } = await import("../src/db"));
+    live = await import("../src/live");
+  });
+
+  beforeEach(async () => {
+    await prisma.$executeRawUnsafe('TRUNCATE "Round", "Voter" RESTART IDENTITY CASCADE');
+  });
+
+  /** An executed live round with one bet per line, waiting for its stake on Polygon. */
+  async function liveRound(id: number, stakeUsdc: bigint, lines: { share: number; startsIn: number }[]) {
+    const now = Date.now();
+    await prisma.round.create({
+      data: {
+        id,
+        status: "executed",
+        startTs: new Date(now - 86_400_000),
+        endTs: new Date(now - 3_600_000),
+        treasuryLamports: "0",
+        dailyFeeLamports: "0",
+        stakeUsdc: stakeUsdc.toString(),
+        holders: { create: HOLDERS.map((wallet, index) => ({ wallet, amount: String([700, 300][index]) })) },
+        proposals: {
+          create: lines.map((line, index) => ({
+            index,
+            game: index,
+            sport: "nba",
+            league: "nba",
+            leagueName: "NBA",
+            eventSlug: `game-${id}-${index}`,
+            title: `Game ${index}`,
+            conditionId: `${id}${index}`.padStart(64, "0"),
+            outcomeIndex: 0,
+            tokenId: `${id}0${index}`,
+            team: `Team ${index}`,
+            teamAbbr: `T${index}`,
+            opponent: "Them",
+            gameStart: new Date(now + line.startsIn),
+            price: 0.5,
+            polymarketUrl: "https://polymarket.com",
+          })),
+        },
+        bets: {
+          create: lines.map((line, index) => ({
+            proposalIndex: index,
+            crowd: 50,
+            stakeShare: line.share,
+            stakeLamports: "0",
+            stakeUsdc: ((stakeUsdc * BigInt(Math.round(line.share * 1e6))) / 1_000_000n).toString(),
+            entryPrice: 0.5,
+          })),
+        },
+        execution: { create: { mode: "live" } },
+      },
+    });
+  }
+
+  const execution = (roundId: number) => prisma.execution.findUniqueOrThrow({ where: { roundId } });
+  const grade = (roundId: number, status: "won" | "lost") =>
+    prisma.bet.updateMany({ where: { roundId, status: "pending" }, data: { status } });
+
+  it("keeps overlapping rounds' money apart in the shared wallet", async () => {
+    const { world, io, land } = fakeWorld();
+    live.useLiveIo(io);
+
+    // Round 1: two lines. The second can't fill and its game has already started, so it's voided.
+    await liveRound(1, 100n * USDC, [
+      { share: 0.6, startsIn: 3_600_000 },
+      { share: 0.4, startsIn: -60_000 },
+    ]);
+    world.failingTokens.add("101");
+    await live.liveFollowUp();
+    assert.equal((await execution(1)).stage, "funding", "nothing is ordered before the stake lands");
+
+    world.collateral = 98n * USDC; // the bridge's rate came in a little under the estimate
+    await live.liveFollowUp();
+    let one = await execution(1);
+    assert.equal(one.stage, "ordered");
+    assert.equal(one.budgetUsdc, String(98n * USDC));
+    assert.deepEqual(world.orders, [{ tokenId: "100", units: 58_800_000n }]);
+    assert.equal(one.heldUsdc, String(39_200_000n), "the voided line's stake stays set aside for round 1");
+    const voided = await prisma.bet.findFirstOrThrow({ where: { roundId: 1, proposalIndex: 1 } });
+    assert.equal(voided.status, "void");
+
+    // Round 2 lands while round 1 is still holding its leftover. It only spends its own stake.
+    await liveRound(2, 50n * USDC, [{ share: 1, startsIn: 3_600_000 }]);
+    world.collateral += 50n * USDC;
+    await live.liveFollowUp();
+    assert.equal((await execution(2)).stage, "ordered");
+    assert.equal((await execution(2)).budgetUsdc, String(50n * USDC));
+    assert.equal(world.collateral, 39_200_000n, "round 1's leftover is untouched");
+
+    // Both win at once. Round 1 withdraws exactly what it's owed; round 2 waits its turn.
+    await grade(1, "won");
+    await grade(2, "won");
+    await live.liveFollowUp();
+    one = await execution(1);
+    assert.equal(one.stage, "withdrawing");
+    assert.equal(one.withdrawUsdc, String(39_200_000n + 117_600_000n));
+    assert.equal((await execution(2)).stage, "ordered", "only one withdrawal is in flight at a time");
+    assert.equal(world.collateral, 0n);
+    assert.equal(world.shares.get("200"), 100n * USDC, "round 2 hasn't redeemed yet");
+
+    // The bridge is still working: nothing is distributed yet.
+    await live.liveFollowUp();
+    assert.equal(world.distributions.length, 0);
+
+    land();
+    await live.liveFollowUp();
+    assert.deepEqual(world.distributions[0], { roundId: 1, payout: 156_800_000n, deposit: 156_800_000n });
+    assert.equal((await execution(1)).stage, "distributed");
+    assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 1 } })).payoutUsdc, "156800000");
+    // With round 1 done, round 2 redeemed and sent its 100 in the same pass.
+    assert.equal((await execution(2)).stage, "withdrawing");
+    assert.equal(world.collateral, 0n);
+
+    land();
+    await live.liveFollowUp();
+    assert.deepEqual(world.distributions[1], { roundId: 2, payout: 100n * USDC, deposit: 100n * USDC });
+    assert.equal(world.keeperUsdc, 0n);
+  });
+
+  it("records a losing day with nothing to withdraw", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(3, 10n * USDC, [{ share: 1, startsIn: 3_600_000 }]);
+    world.collateral = 10n * USDC;
+    await live.liveFollowUp();
+    await grade(3, "lost");
+    await live.liveFollowUp();
+    assert.equal((await execution(3)).stage, "distributed");
+    assert.deepEqual(world.distributions, [{ roundId: 3, payout: 0n, deposit: 0n }]);
+    assert.equal(world.signed.size, 0);
+  });
+
+  it("recovers from crashes without paying twice", async () => {
+    const { world, io, land } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(4, 20n * USDC, [{ share: 1, startsIn: 3_600_000 }]);
+    world.collateral = 20n * USDC;
+
+    // A crash after the order went out but before its id was saved: the shares are there, so it isn't re-bought.
+    await prisma.execution.update({ where: { roundId: 4 }, data: { budgetUsdc: String(20n * USDC) } });
+    await prisma.bet.updateMany({ where: { roundId: 4 }, data: { orderId: "placing" } });
+    world.collateral = 0n;
+    world.shares.set("400", 40n * USDC);
+    await live.liveFollowUp();
+    assert.equal(world.orders.length, 0);
+    assert.equal((await prisma.bet.findFirstOrThrow({ where: { roundId: 4 } })).orderId, "recovered");
+    assert.equal((await execution(4)).stage, "ordered");
+
+    // A crash after broadcasting the withdrawal: the retry resends the same signed transfer.
+    await grade(4, "won");
+    world.sendQueue.push("throw");
+    await live.liveFollowUp();
+    assert.equal((await execution(4)).stage, "ordered");
+    assert.equal(world.signed.size, 1);
+    await live.liveFollowUp();
+    assert.equal(world.signed.size, 1, "no second transfer was signed");
+    assert.equal((await execution(4)).stage, "withdrawing");
+    assert.equal(world.collateral, 0n);
+
+    // A crash after distributing but before saving it: the chain's record is taken as is.
+    land();
+    world.chain.set(4, { status: { settledWin: {} }, payoutUsdc: 40n * USDC });
+    await live.liveFollowUp();
+    assert.equal(world.distributions.length, 0);
+    assert.equal((await execution(4)).stage, "distributed");
+    assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 4 } })).payoutUsdc, String(40n * USDC));
+  });
+
+  it("re-signs a withdrawal whose nonce went elsewhere", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(5, 10n * USDC, [{ share: 1, startsIn: 3_600_000 }]);
+    world.collateral = 10n * USDC;
+    await live.liveFollowUp();
+    await grade(5, "won");
+    world.sendQueue.push("stale");
+    await live.liveFollowUp();
+    const stale = await execution(5);
+    assert.equal(stale.stage, "ordered");
+    assert.equal(stale.withdrawRaw, null);
+    await live.liveFollowUp();
+    assert.equal(world.signed.size, 2);
+    assert.equal(world.mined.size, 1, "only the fresh transfer was sent");
+    assert.equal((await execution(5)).stage, "withdrawing");
+  });
+
+  it("keeps retrying an order until its game starts", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(6, 10n * USDC, [{ share: 1, startsIn: 3_600_000 }]);
+    world.collateral = 10n * USDC;
+    world.failingTokens.add("600");
+    await live.liveFollowUp();
+    const stuck = await execution(6);
+    assert.equal(stuck.stage, "funding");
+    assert.match(stuck.detail ?? "", /no liquidity/);
+    assert.equal((await prisma.bet.findFirstOrThrow({ where: { roundId: 6 } })).orderId, null);
+    world.failingTokens.clear();
+    await live.liveFollowUp();
+    assert.equal((await execution(6)).stage, "ordered");
+    assert.equal(world.orders.length, 1);
+  });
+});

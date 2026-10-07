@@ -13,7 +13,7 @@
  * This path has not been run against mainnet keys. Every stage is idempotent
  * per round and records its progress on `Execution.stage`.
  */
-import type { Proposal, Round } from "@prisma/client";
+import type { Bet, Execution, Proposal, Round } from "@prisma/client";
 import { cardsDigest } from "@dao-bet/shared";
 import { prisma } from "./db";
 import { config } from "./config";
@@ -22,7 +22,7 @@ import { roundDistribution } from "./payouts";
 import { lamportsToUsdc, solUsd } from "./prices";
 import { createWithdrawAddresses, bridgeStatus } from "./polymarket/bridge";
 import { placeOutcomeBuy } from "./polymarket/clob";
-import { collateralBalance, sendCollateral } from "./polymarket/polygon";
+import { collateralBalance, positionBalance, sendSigned, signCollateralTransfer } from "./polymarket/polygon";
 import { redeemWinningShares } from "./polymarket/redeem";
 import { openHolderSnapshot, takeClosingCheck, takeDueChecks } from "./holders";
 import { readGovernanceBalances, snapshotTree } from "./solana/snapshot";
@@ -30,12 +30,14 @@ import {
   createOnChainProposals,
   depositCreatorSurplus,
   distributeOnChain,
+  ensureKeeperUsdcAccount,
   executeOnChainBook,
   fetchOnChainRound,
+  keeperUsdcBalance,
+  keeperWallet,
   openOnChainRound,
   recordTallyOnChain,
   setSnapshotRootOnChain,
-  unassignedDividendUsdc,
 } from "./solana/treasury";
 
 export async function syncLiveRound(roundId: number): Promise<void> {
@@ -125,88 +127,232 @@ async function postTally(roundId: number, proposalCount: number): Promise<void> 
   await prisma.round.update({ where: { id: roundId }, data: { cardsRoot: Buffer.from(root).toString("hex") } });
 }
 
+/** Everything the follow-up touches outside the database. Tests swap these for fakes. */
+const io = {
+  collateralBalance,
+  positionBalance,
+  placeOutcomeBuy,
+  redeemWinningShares,
+  createWithdrawAddresses,
+  signCollateralTransfer,
+  sendSigned,
+  bridgeStatus,
+  keeperWallet,
+  keeperUsdcBalance,
+  ensureKeeperUsdcAccount,
+  fetchOnChainRound,
+  distributeOnChain,
+  depositCreatorSurplus,
+};
+export type LiveIo = typeof io;
+export function useLiveIo(overrides: Partial<LiveIo>): void {
+  Object.assign(io, overrides);
+}
+
 export async function liveFollowUp(): Promise<void> {
-  await depositCreatorSurplus().catch((error: unknown) => console.warn("creator fee sweep skipped", error));
+  await io.depositCreatorSurplus().catch((error: unknown) => console.warn("creator fee sweep skipped", error));
   const executions = await prisma.execution.findMany({
     where: { mode: "live", stage: { not: "distributed" } },
-    include: { round: { include: { bets: true, proposals: true, holders: true } } },
     orderBy: { roundId: "asc" },
   });
-  for (const execution of executions) {
-    const { round } = execution;
-    if (execution.stage === "funding") await placeOrders(round);
-    if (execution.stage === "ordered") await redeemAndWithdraw(round);
-    if (execution.stage === "withdrawing") await distribute(round);
+  for (const { roundId } of executions) {
+    // One round's trouble (an unfilled order, a slow bridge) shouldn't hold up the others.
+    try {
+      await advance(roundId);
+    } catch (error) {
+      console.warn(`round ${roundId} follow-up failed`, error);
+      await prisma.execution.update({ where: { roundId }, data: { detail: String(error).slice(0, 500) } });
+    }
   }
 }
 
-type FullRound = Round & {
-  bets: Awaited<ReturnType<typeof prisma.bet.findMany>>;
-  proposals: Proposal[];
-  holders: { wallet: string; amount: string }[];
-};
+async function advance(roundId: number): Promise<void> {
+  const load = () =>
+    prisma.execution.findUniqueOrThrow({ where: { roundId }, include: { round: { include: { bets: true, proposals: true } } } });
+  let execution = await load();
+  if (execution.stage === "funding") {
+    await placeOrders(execution);
+    execution = await load();
+  }
+  if (execution.stage === "ordered") {
+    await redeemAndWithdraw(execution);
+    execution = await load();
+  }
+  if (execution.stage === "withdrawing") await distribute(execution);
+}
 
-/** Wait for the bridged stake, then spend it on the book in proportion to each line's share. */
-async function placeOrders(round: FullRound): Promise<void> {
-  const expected = BigInt(round.stakeUsdc);
-  const available = await collateralBalance();
-  // The bridge swaps SOL to collateral at its own rate; anything within half of the estimate has landed.
-  if (available * 2n < expected) return;
-  const budget = available < expected ? available : expected;
+type LiveExecution = Execution & { round: Round & { bets: Bet[]; proposals: Proposal[] } };
+
+/** A bet's share of the round's collateral budget, in base units. */
+function betAmount(budget: bigint, bet: Bet): bigint {
+  return (budget * BigInt(Math.round(bet.stakeShare * 1_000_000))) / 1_000_000n;
+}
+
+const UNFILLED = "unfilled";
+const PLACING = "placing";
+
+/**
+ * Wait for the bridged stake, then spend it on the book in proportion to each
+ * line's share. Every round shares one Polygon wallet, so a round only counts
+ * collateral that no other round has set aside.
+ */
+async function placeOrders(execution: LiveExecution): Promise<void> {
+  const { round } = execution;
+  let budget = execution.budgetUsdc === null ? null : BigInt(execution.budgetUsdc);
+  if (budget === null) {
+    const expected = BigInt(round.stakeUsdc);
+    const others = await prisma.execution.findMany({ where: { mode: "live", stage: "ordered", roundId: { not: round.id } } });
+    const reserved = others.reduce((sum, other) => sum + BigInt(other.heldUsdc), 0n);
+    const balance = await io.collateralBalance();
+    const available = balance > reserved ? balance - reserved : 0n;
+    // The bridge swaps SOL to collateral at its own rate; anything within half of the estimate has landed.
+    if (available * 2n < expected) return;
+    budget = available < expected ? available : expected;
+    // Fixed once, so a retry after a partial fill doesn't re-split a smaller balance.
+    await prisma.execution.update({ where: { roundId: round.id }, data: { budgetUsdc: budget.toString() } });
+  }
+
   for (const bet of round.bets) {
-    if (bet.orderId) continue;
+    if (bet.orderId && bet.orderId !== PLACING) continue;
     const proposal = round.proposals.find((item) => item.index === bet.proposalIndex);
     if (!proposal) continue;
-    const amount = Number((budget * BigInt(Math.round(bet.stakeShare * 1_000_000))) / 1_000_000n) / 1e6;
-    const order = await placeOutcomeBuy({
-      conditionId: proposal.conditionId,
-      tokenId: proposal.tokenId,
-      negRisk: proposal.negRisk,
-      usdcAmount: amount,
-    });
-    await prisma.bet.update({ where: { id: bet.id }, data: { orderId: order.orderId } });
+    // A crash between sending an order and saving its id: if the shares are there, it filled.
+    if (bet.orderId === PLACING && (await io.positionBalance(proposal.tokenId)) > 0n) {
+      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: "recovered" } });
+      continue;
+    }
+    await prisma.bet.update({ where: { id: bet.id }, data: { orderId: PLACING } });
+    try {
+      const order = await io.placeOutcomeBuy({
+        conditionId: proposal.conditionId,
+        tokenId: proposal.tokenId,
+        negRisk: proposal.negRisk,
+        usdcAmount: Number(betAmount(budget, bet)) / 1e6,
+      });
+      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: order.orderId } });
+    } catch (error) {
+      // Orders are fill-or-kill, so a failed one spent nothing. Keep trying until the game starts,
+      // then give up on the line: its stake rides back with the withdrawal.
+      if (Date.now() < proposal.gameStart.getTime()) {
+        await prisma.bet.update({ where: { id: bet.id }, data: { orderId: null } });
+        throw error;
+      }
+      await prisma.bet.update({
+        where: { id: bet.id },
+        data: { orderId: UNFILLED, status: "void", payoutUsdc: bet.stakeUsdc },
+      });
+    }
   }
-  await prisma.execution.update({ where: { roundId: round.id }, data: { stage: "ordered" } });
+
+  const bets = await prisma.bet.findMany({ where: { roundId: round.id } });
+  const spent = bets.filter((bet) => bet.orderId !== UNFILLED).reduce((sum, bet) => sum + betAmount(budget, bet), 0n);
+  await prisma.execution.update({
+    where: { roundId: round.id },
+    data: { stage: "ordered", heldUsdc: (budget - spent).toString() },
+  });
 }
 
-/** After every line resolves: redeem winners and send the proceeds back to the Solana dividend vault. */
-async function redeemAndWithdraw(round: FullRound): Promise<void> {
+/**
+ * After every line resolves, redeem the round's shares and send what it's owed
+ * back to Solana: its unspent budget plus what its shares redeemed for. Only
+ * one round withdraws at a time, so each arrival on Solana is unambiguous.
+ */
+async function redeemAndWithdraw(execution: LiveExecution): Promise<void> {
+  const { round } = execution;
   if (round.bets.some((bet) => bet.status === "pending")) return;
-  for (const bet of round.bets) {
-    if (bet.status !== "won" || bet.redeemTx) continue;
-    const proposal = round.proposals.find((item) => item.index === bet.proposalIndex);
-    if (!proposal) continue;
-    const tx = await redeemWinningShares(proposal);
-    await prisma.bet.update({ where: { id: bet.id }, data: { redeemTx: tx } });
-  }
-  const balance = await collateralBalance();
-  let detail = "nothing to withdraw";
-  if (balance > 0n) {
-    const withdraw = await createWithdrawAddresses({
+  const busy = await prisma.execution.count({ where: { mode: "live", stage: "withdrawing", roundId: { not: round.id } } });
+  if (busy > 0) return;
+
+  if (execution.withdrawRaw === null) {
+    let proceeds = 0n;
+    for (const bet of round.bets) {
+      if (!bet.orderId || bet.orderId === UNFILLED) continue;
+      if (bet.status === "lost") {
+        if (bet.payoutUsdc !== "0") await prisma.bet.update({ where: { id: bet.id }, data: { payoutUsdc: "0" } });
+        continue;
+      }
+      const proposal = round.proposals.find((item) => item.index === bet.proposalIndex);
+      if (!proposal) continue;
+      let value = BigInt(bet.payoutUsdc);
+      if (bet.redeemTx === null || bet.redeemTx === PLACING) {
+        const shares = await io.positionBalance(proposal.tokenId);
+        if (bet.redeemTx === null) {
+          // Shares and collateral both use 6 decimals. A winning share redeems for 1, a void one for half.
+          value = bet.status === "won" ? shares : shares / 2n;
+          // Record the value before redeeming, so a crash afterwards can't lose track of it.
+          await prisma.bet.update({ where: { id: bet.id }, data: { payoutUsdc: value.toString(), redeemTx: PLACING } });
+        }
+        const tx = shares > 0n ? await io.redeemWinningShares(proposal) : "already-redeemed";
+        await prisma.bet.update({ where: { id: bet.id }, data: { redeemTx: tx } });
+      }
+      proceeds += value;
+    }
+
+    const amount = BigInt(execution.heldUsdc) + proceeds;
+    if (amount === 0n) {
+      await prisma.execution.update({ where: { roundId: round.id }, data: { stage: "withdrawing", withdrawUsdc: "0", detail: "nothing to withdraw" } });
+      return;
+    }
+    await io.ensureKeeperUsdcAccount();
+    const withdraw = await io.createWithdrawAddresses({
       polygonWallet: config.polygonWallet as `0x${string}`,
-      recipientAddr: config.dividendUsdcAccount,
+      recipientAddr: io.keeperWallet(),
     });
-    const tx = await sendCollateral(withdraw.evm, balance);
-    detail = `sent ${balance} to ${withdraw.evm} in ${tx}`;
+    const signed = await io.signCollateralTransfer(withdraw.evm, amount);
+    execution = {
+      ...execution,
+      ...(await prisma.execution.update({
+        where: { roundId: round.id },
+        data: { withdrawUsdc: amount.toString(), withdrawTo: withdraw.evm, withdrawTx: signed.hash, withdrawRaw: signed.raw },
+      })),
+    };
   }
-  await prisma.execution.update({ where: { roundId: round.id }, data: { stage: "withdrawing", detail } });
+
+  const sent = await io.sendSigned(execution.withdrawRaw as `0x${string}`, execution.withdrawTx as `0x${string}`);
+  if (sent === "stale") {
+    // The nonce went elsewhere, so this transfer can never land. Sign it again next tick.
+    await prisma.execution.update({ where: { roundId: round.id }, data: { withdrawTx: null, withdrawRaw: null } });
+    return;
+  }
+  await prisma.execution.update({
+    where: { roundId: round.id },
+    data: { stage: "withdrawing", detail: `sent ${execution.withdrawUsdc} to ${execution.withdrawTo} in ${execution.withdrawTx}` },
+  });
 }
 
-/** Once the withdrawal lands in the dividend vault, publish the claim root (or record the loss). */
-async function distribute(round: FullRound): Promise<void> {
-  const execution = await prisma.execution.findUnique({ where: { roundId: round.id } });
-  const sent = /^sent (\d+) to (\S+)/.exec(execution?.detail ?? "");
+const BRIDGE_IN_FLIGHT = new Set(["DEPOSIT_DETECTED", "PROCESSING", "ORIGIN_TX_CONFIRMED", "SUBMITTED"]);
+
+/**
+ * Once the withdrawal reaches the keeper's wallet, move it into the dividend
+ * vault and publish the claim root in one transaction (or record the loss).
+ */
+async function distribute(execution: LiveExecution): Promise<void> {
+  const { round } = execution;
+  // A crash after distributing but before saving: the chain already has it.
+  const onChain = await io.fetchOnChainRound(round.id);
+  if (onChain && !("executed" in onChain.status)) {
+    await finish(round.id, BigInt(onChain.payoutUsdc.toString()), "recovered");
+    return;
+  }
+
   let payout = 0n;
-  if (sent) {
-    const transfers = await bridgeStatus(sent[2]);
+  if (BigInt(execution.withdrawUsdc ?? "0") > 0n && execution.withdrawTo) {
+    const transfers = await io.bridgeStatus(execution.withdrawTo);
     if (!transfers.some((transfer) => transfer.status === "COMPLETED")) return;
-    payout = await unassignedDividendUsdc();
+    if (transfers.some((transfer) => BRIDGE_IN_FLIGHT.has(transfer.status ?? ""))) return;
+    payout = await io.keeperUsdcBalance();
     if (payout === 0n) return;
   }
   const tree = await roundDistribution(round.id, payout);
-  const signature = await distributeOnChain(round.id, tree ? payout : 0n, tree?.root ?? new Uint8Array(32));
+  // With nobody to pay, the USDC stays in the keeper's wallet and rides into the next round.
+  const paid = tree ? payout : 0n;
+  const signature = await io.distributeOnChain(round.id, paid, tree?.root ?? new Uint8Array(32), paid);
+  await finish(round.id, paid, signature);
+}
+
+async function finish(roundId: number, payout: bigint, signature: string): Promise<void> {
   await prisma.$transaction([
-    prisma.round.update({ where: { id: round.id }, data: { payoutUsdc: payout.toString() } }),
-    prisma.execution.update({ where: { roundId: round.id }, data: { stage: "distributed", signature } }),
+    prisma.round.update({ where: { id: roundId }, data: { payoutUsdc: payout.toString() } }),
+    prisma.execution.update({ where: { roundId }, data: { stage: "distributed", signature } }),
   ]);
 }

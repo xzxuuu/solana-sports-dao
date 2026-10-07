@@ -24,7 +24,6 @@ export const config = {
   solanaChainId: process.env.SOLANA_CHAIN_ID ?? "1151111081099710",
   solanaUsdcMint:
     process.env.SOLANA_USDC_MINT ?? "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-  dividendUsdcAccount: process.env.DIVIDEND_USDC_ACCOUNT ?? "",
   ctfAddress: process.env.CTF_ADDRESS ?? "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
   negRiskAdapter: process.env.NEG_RISK_ADAPTER ?? "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296",
   collateralToken: process.env.COLLATERAL_TOKEN ?? "",
@@ -61,7 +60,6 @@ export function assertLiveConfig(): void {
     ["AUTHORITY_KEYPAIR", config.authorityKeypair],
     ["SOLANA_RPC_URL", config.solanaRpc],
     ["GOVERNANCE_MINT", config.governanceMint],
-    ["DIVIDEND_USDC_ACCOUNT", config.dividendUsdcAccount],
     ["COLLATERAL_TOKEN", config.collateralToken],
   ].filter(([, value]) => !value);
   if (missing.length > 0) {
