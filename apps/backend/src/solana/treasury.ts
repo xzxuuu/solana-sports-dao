@@ -193,6 +193,18 @@ export async function executeOnChainBook(roundId: number): Promise<OnChainRound>
   return after;
 }
 
+/** Rounds this wallet has already claimed, read from their claim records. Empty when no chain is configured. */
+export async function claimedRounds(wallet: string, roundIds: number[]): Promise<Set<number>> {
+  const loaded = engine();
+  if (!loaded || roundIds.length === 0) return new Set();
+  const owner = new PublicKey(wallet);
+  const records = roundIds.map(
+    (roundId) => PublicKey.findProgramAddressSync([Buffer.from("claim"), le64(roundId), owner.toBuffer()], loaded.program.programId)[0],
+  );
+  const infos = await loaded.connection.getMultipleAccountsInfo(records);
+  return new Set(roundIds.filter((_, index) => infos[index] !== null));
+}
+
 /** Unassigned USDC in the dividend vault: what has arrived but no round has claimed yet. */
 export async function unassignedDividendUsdc(): Promise<bigint> {
   const { program, connection } = requireEngine();

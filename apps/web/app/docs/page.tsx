@@ -278,7 +278,7 @@ function Flow() {
       {FLOW.map((step, index) => (
         <li key={step.title} className="relative bg-surface p-5">
           <div className="flex items-center justify-between">
-            <span className="numeral text-3xl leading-none text-mute/60">{index + 1}</span>
+            <span className="numeral text-3xl leading-none text-mute">{index + 1}</span>
             <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${step.chain === "Solana" ? "border-volt/40 text-volt" : "border-ice/40 text-ice"}`}>
               {step.chain}
             </span>

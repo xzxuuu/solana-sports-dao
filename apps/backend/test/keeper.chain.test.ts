@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { before, describe, it } from "node:test";
-import { BN } from "@coral-xyz/anchor";
+import { AnchorProvider, BN, Program, Wallet } from "@coral-xyz/anchor";
 import { ed25519 } from "@noble/curves/ed25519";
 import { ballotMessage, cardsDigest } from "@dao-bet/shared";
 import { createAssociatedTokenAccount, createMint, getOrCreateAssociatedTokenAccount, transfer, getAssociatedTokenAddressSync, mintTo, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID } from "@solana/spl-token";
@@ -157,32 +157,24 @@ describe("live keeper on a local validator", { skip, concurrency: false, timeout
     await keeper.distributeOnChain(1, payout, tree.root);
     assert.equal(await keeper.unassignedDividendUsdc(), 0n);
 
-    // Each holder claims with the proof the API would serve.
+    // Each holder collects with the proof the API would serve, through the web app's own claim code,
+    // signed by their wallet. The first has no USDC account yet; claimAll creates it in the same approval.
+    const web = await import("../../web/lib/anchor");
     for (const voter of voters) {
       const entry = tree.entries.find((item) => item.wallet === voter.publicKey.toBase58());
       assert.ok(entry);
-      const ata = await createAssociatedTokenAccount(connection, authority, usdcMint, voter.publicKey);
-      await program.methods
-        .claimYield(new BN(1), new BN(entry.share.toString()), entry.proof.map((node) => Array.from(node)))
-        .accountsPartial({
-          claimant: voter.publicKey,
-          treasury: keeper.treasuryPda(program.programId),
-          round: keeper.roundPda(program.programId, 1),
-          claimRecord: PublicKey.findProgramAddressSync(
-            [Buffer.from("claim"), Buffer.from(new BN(1).toArray("le", 8)), voter.publicKey.toBuffer()],
-            program.programId,
-          )[0],
-          dividendAuthority: dividend,
-          dividendVault: getAssociatedTokenAddressSync(usdcMint, dividend, true),
-          claimantAta: ata,
-          usdcMint,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([voter])
-        .rpc();
+      assert.equal((await keeper.claimedRounds(voter.publicKey.toBase58(), [1])).size, 0);
+      const asVoter = new Program(program.idl, new AnchorProvider(connection, new Wallet(voter), { commitment: "confirmed" }));
+      const signatures = await web.claimAll({
+        program: asVoter,
+        claimant: voter.publicKey,
+        usdcMint,
+        claims: [{ roundId: 1, amount: entry.share.toString(), proof: entry.proof.map((node) => Array.from(node)) }],
+      });
+      assert.equal(signatures.length, 1);
+      const ata = getAssociatedTokenAddressSync(usdcMint, voter.publicKey);
       assert.equal(BigInt((await connection.getTokenAccountBalance(ata)).value.amount), entry.share);
+      assert.deepEqual([...(await keeper.claimedRounds(voter.publicKey.toBase58(), [1, 2]))], [1], "only the claimed round reports as claimed");
     }
   });
 

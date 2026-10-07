@@ -83,7 +83,7 @@ export function RuleDemo() {
                     ? `Top ${MAX_FILLED_LINES} only · skipped`
                     : "";
             return (
-              <li key={team.name} className={`rounded-2xl border p-3 transition ${line ? "border-volt/40 bg-volt/5" : "border-line/60 opacity-60"}`}>
+              <li key={team.name} className={`rounded-2xl border p-3 transition ${line ? "border-volt/40 bg-volt/5" : "border-line/60 text-mute"}`}>
                 <div className="flex items-center justify-between gap-3">
                   <span className={`font-display text-xl font-black uppercase ${line ? "" : "line-through decoration-loss/70"}`}>{team.name}</span>
                   {line ? (

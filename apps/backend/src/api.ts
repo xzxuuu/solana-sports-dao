@@ -21,6 +21,7 @@ import { isPubkey } from "./distribution";
 import { snapshotAudit } from "./holders";
 import { clientAddress, rateLimit, voterKey } from "./limits";
 import { roundDistribution } from "./payouts";
+import { claimedRounds } from "./solana/treasury";
 import { solUsd } from "./prices";
 
 type FullRound = Round & { proposals: Proposal[]; bets: Bet[] };
@@ -288,6 +289,11 @@ export function createApp(): Hono {
         amount: mine.share.toString(),
         proof: mine.proof.map((node) => Buffer.from(node).toString("hex")),
       });
+    }
+    // A round already claimed on chain would fail if submitted again, so it isn't offered.
+    if (wallet && claims.length > 0) {
+      const done = await claimedRounds(wallet, claims.map((claim) => claim.roundId)).catch(() => new Set<number>());
+      claims.splice(0, claims.length, ...claims.filter((claim) => !done.has(claim.roundId)));
     }
     const view: ClaimView = {
       wallet,

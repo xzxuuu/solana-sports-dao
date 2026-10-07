@@ -1,8 +1,8 @@
 "use client";
 
-import type { Idl, Program } from "@coral-xyz/anchor";
+import type { AnchorProvider, Idl, Program } from "@coral-xyz/anchor";
 import { useAnchorWallet, useConnection } from "@solana/wallet-adapter-react";
-import { PublicKey, SystemProgram } from "@solana/web3.js";
+import { PublicKey, SystemProgram, Transaction, type TransactionInstruction } from "@solana/web3.js";
 
 // Anchor and spl-token are only needed when a wallet actually signs something,
 // so they load on demand and stay out of the practice-mode bundle.
@@ -29,40 +29,88 @@ export function associatedTokenAddress(mint: PublicKey, owner: PublicKey): Publi
   return PublicKey.findProgramAddressSync([owner.toBuffer(), TOKEN_PROGRAM_ID.toBuffer(), mint.toBuffer()], ASSOCIATED_TOKEN_PROGRAM_ID)[0];
 }
 
-/** Claim one round's payout. Creates the claimant's USDC account first if they don't have one yet. */
-export async function claimYield(input: {
+export type ClaimInput = { roundId: number; amount: string; proof: number[][] };
+
+/** Solana's hard cap on a serialized transaction. */
+const MAX_TRANSACTION_BYTES = 1232;
+
+/**
+ * Pack instructions into as few transactions as fit under the size cap. Each
+ * claim carries its own Merkle proof, which grows with the holder count, so
+ * how many fit depends on the day; a fixed batch size would break at scale.
+ */
+export function packInstructions(
+  instructions: TransactionInstruction[],
+  feePayer: PublicKey,
+  leading: TransactionInstruction[] = [],
+): Transaction[] {
+  // Any 32 bytes stand in for the blockhash; only the size matters here.
+  const sizeOf = (transaction: Transaction) => {
+    transaction.feePayer = feePayer;
+    transaction.recentBlockhash = SystemProgram.programId.toBase58();
+    return transaction.serializeMessage().length + 1 + 64;
+  };
+  // Transaction.add throws when called with nothing, so build from lists instead.
+  const of = (list: TransactionInstruction[]) => (list.length > 0 ? new Transaction().add(...list) : new Transaction());
+  if (instructions.length === 0) return [];
+  const transactions: Transaction[] = [];
+  let current = of(leading);
+  for (const instruction of instructions) {
+    const candidate = of([...current.instructions, instruction]);
+    // Start a new transaction once this one is full. The leading instructions may end up alone, which is fine.
+    if (current.instructions.length > 0 && sizeOf(candidate) > MAX_TRANSACTION_BYTES) {
+      transactions.push(current);
+      current = of([instruction]);
+    } else {
+      current = candidate;
+    }
+  }
+  transactions.push(current);
+  return transactions;
+}
+
+/**
+ * Collect every outstanding round in as few transactions as possible, signed
+ * with one wallet approval. Creates the claimant's USDC account first if they
+ * don't have one yet.
+ */
+export async function claimAll(input: {
   program: Program;
   claimant: PublicKey;
-  roundId: number;
-  amount: string;
-  proof: number[][];
   usdcMint: PublicKey;
-}): Promise<string> {
+  claims: ClaimInput[];
+}): Promise<string[]> {
+  if (input.claims.length === 0) return [];
   const [{ BN }, { createAssociatedTokenAccountIdempotentInstruction }] = await Promise.all([
     import("@coral-xyz/anchor"),
     import("@solana/spl-token"),
   ]);
   const dividend = pda(["dividend"]);
   const claimantAta = associatedTokenAddress(input.usdcMint, input.claimant);
-  return input.program.methods
-    .claimYield(new BN(input.roundId), new BN(input.amount), input.proof)
-    .accountsPartial({
-      claimant: input.claimant,
-      treasury: pda(["treasury"]),
-      round: pda(["round", le64(input.roundId)]),
-      claimRecord: pda(["claim", le64(input.roundId), input.claimant.toBuffer()]),
-      dividendAuthority: dividend,
-      dividendVault: associatedTokenAddress(input.usdcMint, dividend),
-      claimantAta,
-      usdcMint: input.usdcMint,
-      tokenProgram: TOKEN_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .preInstructions([
-      createAssociatedTokenAccountIdempotentInstruction(input.claimant, claimantAta, input.claimant, input.usdcMint),
-    ])
-    .rpc();
+  const instructions = await Promise.all(
+    input.claims.map((claim) =>
+      input.program.methods
+        .claimYield(new BN(claim.roundId), new BN(claim.amount), claim.proof)
+        .accountsPartial({
+          claimant: input.claimant,
+          treasury: pda(["treasury"]),
+          round: pda(["round", le64(claim.roundId)]),
+          claimRecord: pda(["claim", le64(claim.roundId), input.claimant.toBuffer()]),
+          dividendAuthority: dividend,
+          dividendVault: associatedTokenAddress(input.usdcMint, dividend),
+          claimantAta,
+          usdcMint: input.usdcMint,
+          tokenProgram: TOKEN_PROGRAM_ID,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .instruction(),
+    ),
+  );
+  const createAta = createAssociatedTokenAccountIdempotentInstruction(input.claimant, claimantAta, input.claimant, input.usdcMint);
+  const transactions = packInstructions(instructions, input.claimant, [createAta]);
+  const provider = input.program.provider as AnchorProvider;
+  return provider.sendAll(transactions.map((tx) => ({ tx })));
 }
 
 export function hexToBytes(hex: string): number[] {

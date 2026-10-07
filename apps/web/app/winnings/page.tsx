@@ -10,7 +10,7 @@ import { burst } from "../../components/Confetti";
 import { CountUp } from "../../components/CountUp";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/PageHeader";
-import { associatedTokenAddress, claimYield, hexToBytes, useDaoProgram } from "../../lib/anchor";
+import { associatedTokenAddress, claimAll, hexToBytes, useDaoProgram } from "../../lib/anchor";
 import { api } from "../../lib/api";
 import { LIVE, money, shortDate, signed, usdc } from "../../lib/format";
 import { signText, useVoter } from "../../lib/voter";
@@ -225,17 +225,13 @@ function Collect() {
     }
     setBusy(true);
     try {
-      const program = await loadProgram();
-      for (const next of claim.claims) {
-        await claimYield({
-          program,
-          claimant: publicKey,
-          roundId: next.roundId,
-          amount: next.amount,
-          proof: next.proof.map(hexToBytes),
-          usdcMint: new PublicKey(USDC_MINT),
-        });
-      }
+      // One wallet approval covers every outstanding day.
+      await claimAll({
+        program: await loadProgram(),
+        claimant: publicKey,
+        usdcMint: new PublicKey(USDC_MINT),
+        claims: claim.claims.map((next) => ({ roundId: next.roundId, amount: next.amount, proof: next.proof.map(hexToBytes) })),
+      });
       burst(origin.left + origin.width / 2, origin.top);
       setMessage(`Collected ${money(usdc(claim.claimableUsdc))}.`);
       setClaim(await api.claim(publicKey.toBase58()));

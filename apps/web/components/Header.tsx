@@ -23,7 +23,7 @@ export function Header() {
     <header className="sticky top-0 z-40 border-b border-line/60 bg-night/90 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
         <Logo />
-        <nav className="ml-auto flex h-full items-stretch gap-4 sm:ml-10 sm:mr-auto sm:gap-7">
+        <nav aria-label="Main" className="ml-auto flex h-full items-stretch gap-4 sm:ml-10 sm:mr-auto sm:gap-7">
           {links.map((link) => {
             const active = pathname === link.href;
             return (

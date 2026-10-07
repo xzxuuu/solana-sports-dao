@@ -22,7 +22,7 @@ export function Leaderboard({ rows, you }: { rows: LeaderRow[]; you: LeaderRow |
       {rows.length === 0 ? (
         <p className="px-5 py-8 text-center text-sm text-mute">
           Nobody&apos;s been graded yet. Picks score once their games finish.{" "}
-          <Link href="/board" className="text-volt hover:underline">
+          <Link href="/board" className="text-volt underline underline-offset-4">
             Get on the board
           </Link>
           .

@@ -50,7 +50,7 @@ export function GameCard({
       <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-stretch gap-2 sm:gap-3">
         <Side side={home} crowd={crowd.get(home.index) ?? 0} active={selected === home.index} points={points[String(home.index)] ?? 0} locked={locked} onSelect={onSelect} align="left" />
         <div className="flex flex-col items-center justify-center">
-          <span className="text-xs text-mute/70">vs</span>
+          <span className="text-xs text-mute">vs</span>
         </div>
         <Side side={away} crowd={crowd.get(away.index) ?? 0} active={selected === away.index} points={points[String(away.index)] ?? 0} locked={locked} onSelect={onSelect} align="right" />
       </div>
@@ -147,7 +147,7 @@ function CrowdSplit({ home, away, crowd }: { home: ProposalView; away: ProposalV
     <div className="mt-4">
       <div className="mb-1.5 flex items-center justify-between text-xs tabular-nums">
         <span className={a > b ? "font-semibold text-flare" : "text-mute"}>{a.toFixed(0)}%</span>
-        <span className="text-mute/70">{total > 0 ? "crowd" : "no picks yet"}</span>
+        <span className="text-mute">{total > 0 ? "crowd" : "no picks yet"}</span>
         <span className={b > a ? "font-semibold text-flare" : "text-mute"}>{b.toFixed(0)}%</span>
       </div>
       <div className="flex h-1 overflow-hidden rounded-full bg-raised">
