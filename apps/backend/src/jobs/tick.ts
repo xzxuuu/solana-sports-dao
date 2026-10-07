@@ -6,6 +6,7 @@ import { fetchCandidateGames, fetchResults, sideResult, type CandidateGame } fro
 import { lamportsToUsdc, solUsd } from "../prices";
 import { executeLiveBook, liveFollowUp, syncLiveRound } from "../live";
 import { invalidateScoreboard } from "../api";
+import { isPlaceholderLogo, teamLogo } from "../logos";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -21,6 +22,7 @@ export async function tick(): Promise<void> {
     await step("close", closeDueRound);
     await step("slate", maintainOpenRound);
     await step("results", resolveResults);
+    await step("logos", refreshLogos);
     if (config.executionMode === "live") await step("live", liveFollowUp);
   } finally {
     ticking = false;
@@ -32,6 +34,21 @@ async function step(name: string, run: () => Promise<void>): Promise<void> {
     await run();
   } catch (error) {
     console.warn(`tick step "${name}" failed`, error);
+  }
+}
+
+/**
+ * Swap placeholder logos on games still ahead for real ones. Covers slates
+ * built before the logo source existed or while it was unreachable.
+ */
+async function refreshLogos(): Promise<void> {
+  const stale = await prisma.proposal.findMany({
+    where: { gameStart: { gt: new Date(Date.now() - DAY) }, OR: [{ teamLogo: null }, { teamLogo: { contains: "polymarket-upload" } }] },
+  });
+  for (const proposal of stale) {
+    const found = await teamLogo(proposal.league, proposal);
+    if (found.teamLogo === proposal.teamLogo || isPlaceholderLogo(found.teamLogo)) continue;
+    await prisma.proposal.update({ where: { id: proposal.id }, data: found });
   }
 }
 

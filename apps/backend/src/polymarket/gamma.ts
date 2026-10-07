@@ -1,5 +1,6 @@
 import { type SideResult, type SportCategory } from "@dao-bet/shared";
 import { config } from "../config";
+import { teamLogo } from "../logos";
 
 /** Leagues the slate draws from, in display priority. */
 const LEAGUES: { slug: string; sport: SportCategory }[] = [
@@ -108,7 +109,11 @@ export async function fetchCandidateGames(from: Date, to: Date): Promise<Candida
   const games: CandidateGame[] = [];
   for (const league of await leagues()) {
     try {
-      games.push(...(await leagueGames(league, from, to)));
+      const found = await leagueGames(league, from, to);
+      for (const game of found) {
+        for (const side of game.sides) Object.assign(side, await teamLogo(league.slug, side));
+      }
+      games.push(...found);
     } catch (error) {
       console.warn(`skipping ${league.slug} this tick`, error);
     }
