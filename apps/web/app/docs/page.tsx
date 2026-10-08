@@ -62,9 +62,9 @@ export default function DocsPage() {
           <Section id="day" title="A day, start to finish">
             <Timeline
               steps={[
-                ["Noon ET", "The form opens", "The first balance check runs and the slate is drawn: the busiest games starting in the 24 hours after the next close."],
+                ["16:00 UTC", "The form opens", "The first balance check runs and the slate is drawn: the busiest games starting in the 24 hours after the next close."],
                 ["All day", "You pick", "Fill in your card and change it as often as you like. Each new signature replaces the last. Balances get checked at random."],
-                ["Noon ET next day", "The form locks", `The book is built from everyone's cards and the stake goes to Polymarket. Nothing on the slate has started yet.`],
+                ["16:00 UTC next day", "The form locks", `The book is built from everyone's cards and the stake goes to Polymarket. Nothing on the slate has started yet.`],
                 [`${ORDER_LEAD_MINUTES} min before each game`, "Each line is bought", "At the price then, so injury and lineup news is already priced in. A line the market turned on since the lock sits out."],
                 ["Game time", "The games play", "Your card and the group ticket update live as results come in."],
                 ["Resolved", "Claims open", "Once every line settles, holders' 90% of the winnings returns as USDC, claimable from the Winnings page. The other 10% rides on the next day."],
@@ -226,18 +226,19 @@ const FAQ: [string, React.ReactNode][] = [
   [
     "Can I pick any game I want?",
     <p key="a">
-      No, and that&apos;s the point. The crowd only has an opinion when people overlap, so everyone picks from the same slate of up to {MAX_GAMES} games:
-      the most-traded games starting in the next 24 hours, across the NFL, MLB, NBA, and soccer. If everyone picked their own games, nothing would
-      ever clear the {CONVICTION_FLOOR}% bar.
+      Any game on the day&apos;s slate, and that&apos;s the point. The crowd only has an opinion when people overlap, so everyone picks from the
+      same slate of up to {MAX_GAMES} games, drawn from every sport on Polymarket: NFL, NBA, MLB, NHL, soccer, college, esports, and more. Put
+      all 100 points on the one game you know best, or spread them. If everyone picked their own games, nothing would ever clear the{" "}
+      {CONVICTION_FLOOR}% bar.
     </p>,
   ],
   [
     "How are the games chosen?",
     <p key="a">
-      By money. When the form opens, games starting in the next 24 hours are ranked by what&apos;s been traded on them in the last day, and the
-      slate takes the busiest two per sport, then the busiest of the rest. A game also needs a deep, tight market (plenty of order-book depth
-      and a spread of a few cents) so the group&apos;s bet fills at a fair price. Games listed later can fill empty slots, but a game never
-      leaves the slate once it&apos;s on it.
+      By money. Every game on Polymarket starting in the 24 hours after the lock is ranked by what&apos;s been traded on it in the last day, and
+      the {MAX_GAMES} busiest make the slate, at most 4 from any one sport. A game also needs at least $5,000 traded that day, plenty of
+      order-book depth, and a spread of a few cents, so the price means something and the group&apos;s bet fills fairly. Games listed later can
+      fill empty slots, but a game never leaves the slate once it&apos;s on it. The board lists them busiest first, and you can filter by sport.
     </p>,
   ],
   [

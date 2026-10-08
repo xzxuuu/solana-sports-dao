@@ -90,7 +90,7 @@ export default function ResultsPage() {
         </section>
       ) : null}
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
         <section className="space-y-5">
           {me ? (
             <div className="space-y-3">

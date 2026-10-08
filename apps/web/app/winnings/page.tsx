@@ -9,11 +9,13 @@ import { cleanNickname, nameMessage, type ClaimView, type MeView, type TreasuryV
 import { burst } from "../../components/Confetti";
 import { CountUp } from "../../components/CountUp";
 import { Icon } from "../../components/Icon";
+import { MyPicks } from "../../components/MyPicks";
 import { PageHeader } from "../../components/PageHeader";
 import { TreasuryPanel } from "../../components/Treasury";
 import { associatedTokenAddress, claimAll, hexToBytes, useDaoProgram } from "../../lib/anchor";
 import { api } from "../../lib/api";
-import { LIVE, money, shortDate, signed, usdc } from "../../lib/format";
+import { BRAND } from "../../lib/brand";
+import { LIVE, money, signed, usdc } from "../../lib/format";
 import { signText, useVoter } from "../../lib/voter";
 
 const GOVERNANCE_MINT = process.env.NEXT_PUBLIC_GOVERNANCE_MINT ?? "";
@@ -56,7 +58,7 @@ export default function WinningsPage() {
 
       {error ? <p className="panel mt-8 p-5 text-loss">{error}</p> : null}
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
         <div className="space-y-6">
           <section className="panel relative overflow-hidden p-6">
             <NameEditor name={me?.name ?? ""} onRenamed={(name) => setMe((current) => (current ? { ...current, name } : current))} />
@@ -77,49 +79,7 @@ export default function WinningsPage() {
 
           <section>
             <h2 className="mb-4 font-display text-xl font-black uppercase tracking-wide text-mute">Your cards</h2>
-            {me && me.rounds.length === 0 ? (
-              <div className="panel px-6 py-12 text-center">
-                <p className="font-display text-3xl font-black uppercase">No cards yet</p>
-                <p className="mt-2 text-mute">Fill out today&apos;s slate and your picks show up here, graded as the games finish.</p>
-                <Link href="/board" className="btn-volt mt-6">
-                  Make picks <Icon name="arrow" className="h-4 w-4" />
-                </Link>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {(me?.rounds ?? []).map((round) => (
-                  <article key={round.roundId} className="panel p-5">
-                    <div className="flex items-center justify-between">
-                      <p className="font-display text-xl font-black uppercase">
-                        <span className="text-mute">#{round.roundId}</span> · {shortDate(round.endTs)}
-                      </p>
-                      {round.score === null ? (
-                        <span className="chip">{new Date(round.endTs) > new Date() ? "Open" : "Waiting on games"}</span>
-                      ) : (
-                        <span className={`numeral text-2xl ${round.score >= 0 ? "text-volt" : "text-loss"}`}>{signed(round.score)}</span>
-                      )}
-                    </div>
-                    <ul className="mt-4 space-y-2">
-                      {round.picks.map((pick) => (
-                        <li key={pick.index} className="flex items-center gap-3">
-                          <span className="numeral w-10 text-right text-xl">{pick.percent}</span>
-                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-night">
-                            <div
-                              className={`h-full rounded-full ${pick.result === "won" ? "bg-volt" : pick.result === "lost" ? "bg-loss/70" : "bg-mute/50"}`}
-                              style={{ width: `${pick.percent}%` }}
-                            />
-                          </div>
-                          <span className="w-40 truncate text-sm sm:w-56">
-                            <b className="font-semibold">{pick.team}</b> <span className="text-mute">over {pick.opponent}</span>
-                          </span>
-                          <ResultChip result={pick.result} />
-                        </li>
-                      ))}
-                    </ul>
-                  </article>
-                ))}
-              </div>
-            )}
+            {me ? <MyPicks rounds={me.rounds} /> : <div className="panel h-40 animate-pulse" />}
           </section>
         </div>
 
@@ -271,9 +231,13 @@ function Collect() {
         <p className="mt-1 text-xs font-medium text-mute">ready for this wallet</p>
       </div>
       <div className="space-y-3 p-6 pt-4">
-        <Row label="Tokens held" value={publicKey ? (GOVERNANCE_MINT ? tokens ?? "…" : "Mint not set") : "Connect wallet"} />
+        {LIVE ? <Row label="Tokens held" value={publicKey ? (GOVERNANCE_MINT ? tokens ?? "…" : "Mint not set") : "Connect wallet"} /> : null}
         <Row label="Paid to holders, all time" value={claim ? money(usdc(claim.totalDistributedUsdc)) : "—"} />
-        {publicKey ? (
+        {!LIVE ? (
+          <p className="rounded-xl border border-dashed border-line p-3 text-sm text-mute">
+            Practice season: picks are scored, but no money moves yet. Collecting opens when {BRAND.ticker} launches.
+          </p>
+        ) : publicKey ? (
           <button type="button" onClick={collect} disabled={busy || claimable <= 0} className="btn-volt w-full">
             {busy ? "Collecting…" : claimable > 0 ? `Collect ${money(claimable)}` : "Nothing to collect yet"}
           </button>
@@ -284,9 +248,9 @@ function Collect() {
         )}
         {message ? <p className="text-sm text-mute">{message}</p> : null}
         <p className="border-t border-line/60 pt-3 text-xs leading-relaxed text-mute">
-          {LIVE ? "Paid in USDC. Claims stack and never expire." : "Practice season: no money moves yet."}{" "}
+          {LIVE ? "Paid in USDC. Claims stack and never expire. " : null}
           <Link href="/docs#payouts" className="underline decoration-line underline-offset-4 hover:text-ink">
-            Payouts
+            How payouts work
           </Link>
         </p>
       </div>
@@ -312,9 +276,3 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ResultChip({ result }: { result: "won" | "lost" | "void" | null }) {
-  if (result === "won") return <span className="w-14 rounded-md border border-volt/60 py-0.5 text-center font-display text-sm font-black uppercase text-volt">Won</span>;
-  if (result === "lost") return <span className="w-14 rounded-md border border-loss/60 py-0.5 text-center font-display text-sm font-black uppercase text-loss">Lost</span>;
-  if (result === "void") return <span className="w-14 rounded-md border border-line py-0.5 text-center font-display text-sm font-black uppercase text-mute">Push</span>;
-  return <span className="w-14 text-center text-[11px] font-medium text-mute">live</span>;
-}

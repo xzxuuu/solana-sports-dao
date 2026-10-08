@@ -17,7 +17,8 @@ const links = [
 
 export function Header() {
   const pathname = usePathname();
-  const showWallet = LIVE || pathname === "/winnings";
+  // Wallets only do something once the token is live; in practice season the button would just confuse.
+  const showWallet = LIVE;
 
   return (
     <header className="sticky top-0 z-40 border-b border-line/60 bg-night/90 backdrop-blur">
