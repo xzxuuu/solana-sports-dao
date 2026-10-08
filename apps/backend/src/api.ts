@@ -13,6 +13,7 @@ import {
   type MeView,
   type RoundView,
   type StatsView,
+  type LineHistoryView,
   type TreasuryDay,
   type TreasuryView,
 } from "@dao-bet/shared";
@@ -24,6 +25,7 @@ import { snapshotAudit } from "./holders";
 import { clientAddress, rateLimit, voterKey } from "./limits";
 import { roundDistribution } from "./payouts";
 import { pendingCarry } from "./carry";
+import { priceHistory } from "./polymarket/history";
 import { claimedRounds } from "./solana/treasury";
 import { solUsd } from "./prices";
 
@@ -66,6 +68,26 @@ export function createApp(): Hono {
     });
     const counts = await voterCounts(rounds.map((round) => round.id));
     return c.json(await Promise.all(rounds.map((round) => toRoundView(round, counts.get(round.id) ?? { voters: 0, weight: 0 }))));
+  });
+
+  // Only sides on a slate can be looked up, so this never proxies arbitrary markets.
+  app.get("/rounds/:id/games/:game/history", async (c) => {
+    const id = Number(c.req.param("id"));
+    const game = Number(c.req.param("game"));
+    if (!Number.isInteger(id) || !Number.isInteger(game)) return c.json({ error: "unknown game" }, 404);
+    const sides = await prisma.proposal.findMany({ where: { roundId: id, game }, orderBy: { index: "asc" } });
+    if (sides.length === 0) return c.json({ error: "unknown game" }, 404);
+    try {
+      const view: LineHistoryView = {
+        game,
+        sides: await Promise.all(
+          sides.map(async (side) => ({ index: side.index, team: side.team, teamColor: side.teamColor, points: await priceHistory(side.tokenId) })),
+        ),
+      };
+      return c.json(view);
+    } catch {
+      return c.json({ error: "price history is unavailable right now" }, 502);
+    }
   });
 
   app.get("/rounds/:id", async (c) => {

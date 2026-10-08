@@ -257,6 +257,8 @@ export default function BoardPage() {
                     <div key={game.game} className="animate-rise" style={{ animationDelay: `${position * 60}ms` }}>
                       <GameCard
                         game={game}
+                        roundId={round.roundId}
+                        lockTs={round.endTs}
                         crowd={crowd}
                         pickers={round.voters}
                         points={mine}

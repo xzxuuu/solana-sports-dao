@@ -1,15 +1,19 @@
 "use client";
 
+import { useState } from "react";
 import type { GameView, ProposalView } from "@dao-bet/shared";
 import { readable } from "../lib/color";
 import { americanOdds, chance, conviction, kickoff, multiplier, priceMove } from "../lib/format";
 import { Icon } from "./Icon";
+import { LineChart } from "./LineChart";
 import { TeamBadge } from "./TeamBadge";
 
 const STEP = 5;
 
 export function GameCard({
   game,
+  roundId,
+  lockTs,
   crowd,
   pickers,
   points,
@@ -20,6 +24,9 @@ export function GameCard({
   onPoints,
 }: {
   game: GameView;
+  roundId: number;
+  /** When the form locks, marked on the line chart. */
+  lockTs: string;
   /** Projected crowd percent per side index. */
   crowd: Map<number, number>;
   /** How many cards are in. The room's lean only means something once a few people have picked. */
@@ -38,6 +45,7 @@ export function GameCard({
   const chosen = game.sides.find((side) => side.index === selected) ?? null;
   const tint = readable(chosen?.teamColor);
   const max = mine + remaining;
+  const [chart, setChart] = useState(false);
 
   return (
     <article className={`panel relative p-4 transition-colors sm:p-5 ${chosen ? "border-mute/50" : ""}`}>
@@ -45,10 +53,25 @@ export function GameCard({
         <span>
           <span className="font-semibold text-ink/80">{game.leagueName}</span> · {kickoff(game.gameStart)}
         </span>
-        <a href={game.polymarketUrl} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 hover:text-ice">
-          Market <Icon name="external" className="h-3 w-3" />
-        </a>
+        <div className="flex shrink-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setChart((open) => !open)}
+            aria-expanded={chart}
+            className={`flex items-center gap-1 font-medium hover:text-ice ${chart ? "text-ice" : ""}`}
+          >
+            Line <Icon name={chart ? "minus" : "plus"} className="h-3 w-3" />
+          </button>
+          <a href={game.polymarketUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-ice">
+            Market <Icon name="external" className="h-3 w-3" />
+          </a>
+        </div>
       </div>
+      {chart ? (
+        <div className="mt-3 rounded-xl border border-line/70 bg-night/40 p-3">
+          <LineChart roundId={roundId} game={game.game} lockTs={lockTs} />
+        </div>
+      ) : null}
 
       <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-stretch gap-2 sm:gap-3">
         <Side side={home} rival={away} crowd={crowd.get(home.index) ?? 0} active={selected === home.index} points={points[String(home.index)] ?? 0} locked={locked} onSelect={onSelect} align="left" />

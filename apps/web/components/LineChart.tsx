@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { LineHistoryView } from "@dao-bet/shared";
+import { api } from "../lib/api";
+import { readable } from "../lib/color";
+import { americanOdds } from "../lib/format";
+
+const RANGES = { "1D": 86_400, "1W": 7 * 86_400 } as const;
+type Range = keyof typeof RANGES;
+
+/**
+ * How a game's line has moved on Polymarket: each side's chance to win over
+ * the last day or week, with the lock marked. A favorite sliding is often
+ * news (an injury, a lineup) the room should see before it locks.
+ */
+export function LineChart({ roundId, game, lockTs }: { roundId: number; game: number; lockTs: string }) {
+  const [view, setView] = useState<LineHistoryView | null>(null);
+  const [error, setError] = useState("");
+  const [range, setRange] = useState<Range>("1D");
+  const [hover, setHover] = useState<number | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .history(roundId, game)
+      .then((next) => live && setView(next))
+      .catch((err: unknown) => live && setError(err instanceof Error ? err.message : "The line didn't load."));
+    return () => {
+      live = false;
+    };
+  }, [roundId, game]);
+
+  const series = useMemo(() => {
+    if (!view) return [];
+    const now = Date.now() / 1000;
+    const from = now - RANGES[range];
+    return view.sides.map((side, position) => ({
+      ...side,
+      color: side.teamColor ? readable(side.teamColor) : position === 0 ? "rgb(var(--ice))" : "rgb(var(--gold))",
+      points: side.points.filter((point) => point.t >= from),
+    }));
+  }, [view, range]);
+
+  if (error) return <p className="py-6 text-center text-xs text-mute">{error}</p>;
+  if (!view) return <div className="h-40 animate-pulse rounded-xl bg-raised/40" />;
+  const all = series.flatMap((side) => side.points);
+  if (all.length < 2) return <p className="py-6 text-center text-xs text-mute">Not enough trading yet to draw a line.</p>;
+
+  const width = 600;
+  const height = 160;
+  const pad = { top: 10, right: 44, bottom: 18, left: 4 };
+  const t0 = Math.min(...all.map((point) => point.t));
+  const t1 = Math.max(...all.map((point) => point.t));
+  const x = (t: number) => pad.left + ((t - t0) / Math.max(1, t1 - t0)) * (width - pad.left - pad.right);
+  const y = (p: number) => pad.top + (1 - p) * (height - pad.top - pad.bottom);
+  const lock = new Date(lockTs).getTime() / 1000;
+  const reference = series[0]?.points ?? [];
+  const at = hover === null ? null : reference[hover];
+
+  return (
+    <figure className="mt-1">
+      <div className="mb-2 flex items-center justify-between">
+        <figcaption className="text-xs text-mute">Chance to win on Polymarket</figcaption>
+        <div className="flex gap-1">
+          {(Object.keys(RANGES) as Range[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setRange(key)}
+              aria-pressed={range === key}
+              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${range === key ? "bg-raised text-ink" : "text-mute hover:text-ink"}`}
+            >
+              {key}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="relative">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="h-40 w-full overflow-visible"
+          role="img"
+          aria-label={series.map((side) => `${side.team} ${Math.round((side.points.at(-1)?.p ?? 0) * 100)}%`).join(", ")}
+          onMouseLeave={() => setHover(null)}
+          onMouseMove={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            const t = t0 + ((event.clientX - box.left) / box.width) * (t1 - t0);
+            let best = 0;
+            reference.forEach((point, index) => {
+              if (Math.abs(point.t - t) < Math.abs(reference[best].t - t)) best = index;
+            });
+            setHover(best);
+          }}
+        >
+          {[0.25, 0.5, 0.75].map((level) => (
+            <g key={level}>
+              <line x1={pad.left} x2={width - pad.right} y1={y(level)} y2={y(level)} stroke="rgb(var(--line))" strokeDasharray={level === 0.5 ? "0" : "3 4"} />
+              <text x={width - pad.right + 6} y={y(level) + 4} className="fill-mute text-[10px] tabular-nums">
+                {level * 100}%
+              </text>
+            </g>
+          ))}
+          {lock >= t0 && lock <= t1 ? (
+            <g>
+              <line x1={x(lock)} x2={x(lock)} y1={pad.top} y2={height - pad.bottom} stroke="rgb(var(--volt))" strokeOpacity={0.6} strokeDasharray="2 3" />
+              <text x={x(lock)} y={height - 4} textAnchor="middle" className="fill-volt text-[10px]">
+                lock
+              </text>
+            </g>
+          ) : null}
+          {series.map((side) => (
+            <path
+              key={side.index}
+              d={side.points.map((point, index) => `${index === 0 ? "M" : "L"}${x(point.t).toFixed(1)},${y(point.p).toFixed(1)}`).join(" ")}
+              fill="none"
+              stroke={side.color}
+              strokeWidth={2}
+              strokeLinejoin="round"
+            />
+          ))}
+          {at ? <line x1={x(at.t)} x2={x(at.t)} y1={pad.top} y2={height - pad.bottom} stroke="rgb(var(--mute))" strokeOpacity={0.5} /> : null}
+        </svg>
+        {at ? (
+          <div
+            className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-lg border border-line bg-night/95 px-2.5 py-1.5 text-[11px] shadow-xl"
+            style={{ left: `${Math.min(85, Math.max(15, (x(at.t) / width) * 100))}%` }}
+          >
+            <p className="text-mute">{new Date(at.t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}</p>
+            {series.map((side) => {
+              const point = side.points.reduce((best, item) => (Math.abs(item.t - at.t) < Math.abs(best.t - at.t) ? item : best), side.points[0]);
+              return (
+                <p key={side.index} className="flex justify-between gap-3 tabular-nums">
+                  <span style={{ color: side.color }}>{side.team}</span>
+                  <b>
+                    {Math.round(point.p * 100)}% · {americanOdds(point.p)}
+                  </b>
+                </p>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        {series.map((side) => {
+          const first = side.points[0]?.p ?? 0;
+          const last = side.points.at(-1)?.p ?? 0;
+          const cents = Math.round((last - first) * 100);
+          return (
+            <span key={side.index} className="flex items-center gap-1.5 tabular-nums">
+              <span className="h-0.5 w-3 rounded-full" style={{ background: side.color }} />
+              <span className="font-semibold">{side.team}</span>
+              <span className="text-mute">{Math.round(last * 100)}%</span>
+              {cents !== 0 ? <span className={cents > 0 ? "text-volt" : "text-loss"}>{cents > 0 ? "▲" : "▼"}{Math.abs(cents)}¢ {range === "1D" ? "today" : "this week"}</span> : null}
+            </span>
+          );
+        })}
+      </div>
+    </figure>
+  );
+}

@@ -282,3 +282,9 @@ export function pickScore(percent: number, price: number, result: SideResult | n
   if (result === "lost") return -percent;
   return 0;
 }
+
+/** How one game's line has moved: each side's price over time (unix seconds, 0..1). */
+export type LineHistoryView = {
+  game: number;
+  sides: { index: number; team: string; teamColor: string | null; points: { t: number; p: number }[] }[];
+};

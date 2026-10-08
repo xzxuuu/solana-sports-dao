@@ -3,6 +3,7 @@ import type {
   BallotView,
   ClaimView,
   LeaderRow,
+  LineHistoryView,
   MeView,
   RoundView,
   StatsView,
@@ -39,6 +40,7 @@ export const api = {
   me: (voter: string) => request<MeView>(`/me?voter=${q(voter)}`),
   stats: () => request<StatsView>("/stats"),
   treasury: () => request<TreasuryView>("/treasury"),
+  history: (roundId: number, game: number) => request<LineHistoryView>(`/rounds/${roundId}/games/${game}/history`),
   claim: (wallet?: string) => request<ClaimView>(`/claim${wallet ? `?wallet=${q(wallet)}` : ""}`),
 };
 
