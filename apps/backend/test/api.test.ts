@@ -30,6 +30,10 @@ const cid = (n: number) => n.toString(16).padStart(64, "0");
 const resolved = new Map<string, [string, string]>();
 /** Live prices the stubbed Gamma will report for markets that haven't resolved. */
 const quotes = new Map<string, [string, string]>();
+/** Every outside price/trade lookup the line chart made, to check nothing off the slate is fetched. */
+const lookups: string[] = [];
+/** Unix seconds at the start of the hour, `hours` ago. */
+const hourAgo = (hours: number) => Math.floor(Date.now() / 3_600_000 - hours) * 3600;
 
 describe("api", { skip, concurrency: false }, () => {
   let app: App;
@@ -55,6 +59,20 @@ describe("api", { skip, concurrency: false }, () => {
       const target = new URL(String(input));
       if (target.hostname === "api.coingecko.com") return Response.json({ solana: { usd: 100 } });
       if (target.hostname === "site.api.espn.com") return Response.json({ sports: [{ leagues: [{ teams: [] }] }] });
+      if (target.hostname === "clob.polymarket.com" && target.pathname === "/prices-history") {
+        lookups.push(`history:${target.searchParams.get("market")}`);
+        return Response.json({ history: [{ t: hourAgo(3), p: 0.5 }, { t: hourAgo(1), p: 0.44 }] });
+      }
+      if (target.hostname === "data-api.polymarket.com" && target.pathname === "/trades") {
+        lookups.push(`trades:${target.searchParams.get("market")}`);
+        // Two fills in one hour, one the hour before, and one from last month that's out of range.
+        return Response.json([
+          { size: 100, price: 0.5, timestamp: hourAgo(1) + 60 },
+          { size: 10, price: 0.4, timestamp: hourAgo(1) + 120 },
+          { size: 20, price: 0.5, timestamp: hourAgo(2) + 60 },
+          { size: 999, price: 0.5, timestamp: hourAgo(24 * 30) },
+        ]);
+      }
       if (target.pathname === "/sports") return Response.json([]);
       if (target.pathname === "/teams") return Response.json([]);
       if (target.pathname === "/markets") {
@@ -314,6 +332,23 @@ describe("api", { skip, concurrency: false }, () => {
     assert.equal((await prisma.round.findUniqueOrThrow({ where: { id: 1 } })).carryOutUsdc, moved.stakeUsdc);
     const { days } = (await call("/treasury")).json;
     assert.deepEqual([days[0].won, days[0].lost, days[0].skipped], [0, 1, 1]);
+  });
+
+  it("charts a slate game's line and volume, and nothing off the slate", async () => {
+    await seedRound(1, 2);
+    lookups.length = 0;
+    const { status, json } = await call("/rounds/1/games/0/history");
+    assert.equal(status, 200);
+    assert.deepEqual(json.sides.map((side: { index: number; points: unknown[] }) => [side.index, side.points.length]), [[0, 2], [1, 2]]);
+    // $50 + $4 in the last full hour, $10 the hour before; last month's trade is outside the week.
+    assert.deepEqual(json.volume, [
+      { t: hourAgo(2), usd: 10 },
+      { t: hourAgo(1), usd: 54 },
+    ]);
+    assert.deepEqual(lookups.sort(), ["history:tok-0", "history:tok-1", `trades:0x${cid(100)}`]);
+    assert.equal((await call("/rounds/1/games/9/history")).status, 404);
+    assert.equal((await call("/rounds/99/games/0/history")).status, 404);
+    assert.equal((await call("/rounds/x/games/0/history")).status, 404);
   });
 
   it("limits request size and write rate", async () => {
