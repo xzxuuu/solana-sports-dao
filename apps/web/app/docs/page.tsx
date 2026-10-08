@@ -18,7 +18,6 @@ const SECTIONS = [
   { id: "weight", label: "Your weight" },
   { id: "money", label: "Where the money goes" },
   { id: "payouts", label: "Payouts" },
-  { id: "practice", label: "Practice season" },
   { id: "risks", label: "Risks" },
   { id: "faq", label: "FAQ" },
 ];
@@ -176,15 +175,6 @@ export default function DocsPage() {
               leaderboard at the lock price. Winnings are paid in USDC on Solana. Claims never expire and stack across days.
             </p>
           </Section>
-
-          <Section id="practice" title="Practice season">
-            <p>
-              Until the token launches, {BRAND.name} runs in practice mode: real games, real Polymarket prices, real results, and no money. Anyone
-              can play from a browser, every card is scored, and the record you see on the Results page is the record the crowd is building
-              before a cent is at stake.
-            </p>
-          </Section>
-
           <Section id="risks" title="Risks">
             <ul className="space-y-3">
               <Risk title="You can lose">Betting loses some days, and some weeks. Polymarket prices are sharp, and the crowd has to beat them to come out ahead.</Risk>
@@ -269,7 +259,7 @@ const FAQ: [string, React.ReactNode][] = [
     "Is the crowd actually smart?",
     <>
       <p key="a">Sometimes. Averages of many independent guesses tend to beat most individuals, and the {CONVICTION_FLOOR}% bar throws out lone hunches. But Polymarket is itself a crowd, and a sharp one.</p>
-      <p key="b">That&apos;s why practice season exists: the record is public and graded from real results before any money moves. Judge it there.</p>
+      <p key="b">That&apos;s why the whole record is public: every card, every line, and every result is graded from real outcomes on the Results page. Judge it there.</p>
     </>,
   ],
   ["What if a game is postponed or ends in a tie?", <p key="a">Each line follows Polymarket&apos;s resolution. A push returns that line&apos;s stake; a game that never resolves within a week is treated as a push.</p>],

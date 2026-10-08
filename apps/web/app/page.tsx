@@ -9,7 +9,7 @@ import { RuleDemo } from "../components/RuleDemo";
 import { SlateBoard } from "../components/SlateBoard";
 import { api } from "../lib/api";
 import { BRAND } from "../lib/brand";
-import { LIVE, money, usdc } from "../lib/format";
+import { money, usdc } from "../lib/format";
 import { useCurrentRound } from "../lib/useRound";
 
 const HEADLINE = ["Only the", "locks get", "bet."];
@@ -30,7 +30,7 @@ export default function LandingPage() {
         <div className="grid items-center gap-12 pb-10 pt-14 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pt-24">
           <div>
             <p className="animate-rise text-xs font-medium text-mute">
-              {BRAND.ticker} <span className="mx-2 text-line">/</span> Season zero
+              {BRAND.ticker} <span className="mx-2 text-line">/</span> New slate every day
             </p>
             <h1 className="mt-6 font-display text-[76px] font-black uppercase leading-[0.8] tracking-tight sm:text-[120px]">
               {HEADLINE.map((line, index) => (
@@ -54,7 +54,7 @@ export default function LandingPage() {
             </div>
             <p className="mt-6 flex animate-rise items-center gap-2 text-xs text-mute [animation-delay:760ms]">
               <span className="h-1.5 w-1.5 rounded-full bg-volt" />
-              {LIVE ? "Real games, real Polymarket prices, paid in USDC." : "Practice season: free to play, real games and prices, no money yet."}
+              Real games, real Polymarket prices, paid in USDC.
             </p>
           </div>
 

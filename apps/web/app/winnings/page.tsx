@@ -14,7 +14,6 @@ import { PageHeader } from "../../components/PageHeader";
 import { TreasuryPanel } from "../../components/Treasury";
 import { associatedTokenAddress, claimAll, hexToBytes, useDaoProgram } from "../../lib/anchor";
 import { api } from "../../lib/api";
-import { BRAND } from "../../lib/brand";
 import { LIVE, money, signed, usdc } from "../../lib/format";
 import { signText, useVoter } from "../../lib/voter";
 
@@ -233,11 +232,7 @@ function Collect() {
       <div className="space-y-3 p-6 pt-4">
         {LIVE ? <Row label="Tokens held" value={publicKey ? (GOVERNANCE_MINT ? tokens ?? "…" : "Mint not set") : "Connect wallet"} /> : null}
         <Row label="Paid to holders, all time" value={claim ? money(usdc(claim.totalDistributedUsdc)) : "—"} />
-        {!LIVE ? (
-          <p className="rounded-xl border border-dashed border-line p-3 text-sm text-mute">
-            Practice season: picks are scored, but no money moves yet. Collecting opens when {BRAND.ticker} launches.
-          </p>
-        ) : publicKey ? (
+        {!LIVE ? null : publicKey ? (
           <button type="button" onClick={collect} disabled={busy || claimable <= 0} className="btn-volt w-full">
             {busy ? "Collecting…" : claimable > 0 ? `Collect ${money(claimable)}` : "Nothing to collect yet"}
           </button>
@@ -248,7 +243,7 @@ function Collect() {
         )}
         {message ? <p className="text-sm text-mute">{message}</p> : null}
         <p className="border-t border-line/60 pt-3 text-xs leading-relaxed text-mute">
-          {LIVE ? "Paid in USDC. Claims stack and never expire. " : null}
+          Paid in USDC. Claims stack and never expire.{" "}
           <Link href="/docs#payouts" className="underline decoration-line underline-offset-4 hover:text-ink">
             How payouts work
           </Link>

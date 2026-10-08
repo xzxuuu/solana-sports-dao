@@ -345,7 +345,7 @@ function Masthead({ round, name }: { round: RoundView | null; name: string }) {
         </>
       }
     >
-      {round ? `Round ${round.roundId}` : "Loading"} · {LIVE ? "live" : "practice season"}
+      {round ? `Round ${round.roundId}` : "Loading"}
       {name ? (
         <>
           {" "}

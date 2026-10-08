@@ -43,9 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <main className="pb-24">{children}</main>
           <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-line/50 px-4 pb-10 pt-6 sm:px-6">
             <p className="text-xs font-medium text-mute">
-              {process.env.NEXT_PUBLIC_EXECUTION_MODE === "live"
-                ? `${BRAND.name} · bets settle on Polymarket`
-                : `${BRAND.name} · practice season · real games, no money moves`}
+              {BRAND.name} · bets settle on Polymarket
             </p>
             <nav aria-label="Footer" className="flex gap-5 text-xs font-medium text-mute">
               <Link href="/docs" className="hover:text-ink">How it works</Link>
