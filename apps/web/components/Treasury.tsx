@@ -32,7 +32,7 @@ export function TreasuryPanel({ treasury }: { treasury: TreasuryView | null }) {
         <Tile label="In the treasury" note={treasury && treasury.solUsd > 0 ? money(balance * treasury.solUsd, { cents: false }) : undefined}>
           {treasury ? <CountIn value={balance} format={(n) => `${n.toFixed(1)} SOL`} /> : "—"}
         </Tile>
-        <Tile label="Tonight's pot" note={pot > 0 && balance > 0 && treasury ? `${Math.floor(balance / sol(treasury.dailyFeeLamports))} days of runway` : undefined}>
+        <Tile label="Tonight's pot" note={pot > 0 && balance > 0 && treasury && sol(treasury.dailyFeeLamports) > 0 ? `${Math.floor(balance / sol(treasury.dailyFeeLamports))} days of runway` : undefined}>
           {pot > 0 ? <CountIn value={pot} format={(n) => money(n, { cents: false })} /> : "—"}
         </Tile>
         <Tile label="Paid back" note={staked > 0 ? `on ${money(staked, { cents: false })} bet` : "after the first day grades"} accent={staked > 0 ? "text-volt" : "text-mute"}>

@@ -206,6 +206,8 @@ export function createApp(): Hono {
       prisma.voter.findMany({ select: { id: true, name: true } }),
     ]);
     const nameOf = new Map(names.map((row) => [row.id, row.name]));
+    const linesBy = new Map<string, typeof lines>();
+    for (const line of lines) linesBy.set(line.voter, [...(linesBy.get(line.voter) ?? []), line]);
     return c.json({
       roundId: id,
       cardsRoot: round.cardsRoot,
@@ -214,7 +216,7 @@ export function createApp(): Hono {
         voter: isPracticeVoter(card.voter) ? `practice:${createHash("sha256").update(card.voter).digest("hex").slice(0, 12)}` : card.voter,
         name: nameOf.get(card.voter) ?? nicknameFor(card.voter),
         weight: card.weight,
-        allocations: Object.fromEntries(lines.filter((line) => line.voter === card.voter).map((line) => [String(line.proposalIndex), line.percent])),
+        allocations: Object.fromEntries((linesBy.get(card.voter) ?? []).map((line) => [String(line.proposalIndex), line.percent])),
         signedAt: card.signedAt.toISOString(),
         message: card.message,
         signature: card.signature,
@@ -228,6 +230,8 @@ export function createApp(): Hono {
     if (!isVoterId(voter)) return c.json({ error: "voter is required" }, 400);
     const name = cleanNickname(typeof body?.name === "string" ? body.name : "");
     if (!name) return c.json({ error: "Use 2 to 24 letters, numbers, or spaces." }, 400);
+    // Practice ids are bearer secrets for a browser, and they mean nothing once the token is live.
+    if (config.executionMode === "live" && isPracticeVoter(voter)) return c.json({ error: "Connect a wallet to pick a name." }, 403);
     // Wallet addresses are public, so renaming one takes that wallet's signature.
     if (!isPracticeVoter(voter)) {
       const at = verifyName(voter, name, body?.signedAt, body?.signature);
@@ -406,7 +410,7 @@ export function createApp(): Hono {
     const claims: ClaimView["claims"] = [];
     let distributed = 0n;
     for (const round of wins) {
-      const tree = await roundDistribution(round.id, BigInt(round.payoutUsdc));
+      const tree = await settledTree(round.id, BigInt(round.payoutUsdc));
       if (!tree) continue;
       distributed += BigInt(round.payoutUsdc);
       const mine = wallet ? tree.entries.find((entry) => entry.wallet === wallet) : undefined;
@@ -459,6 +463,7 @@ async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundVi
     sampleCommit: round.sampleCommit,
     treasuryLamports: round.treasuryLamports,
     dailyFeeLamports: round.dailyFeeLamports,
+    serverTime: new Date().toISOString(),
     carryUsdc: round.status === "open" ? (await pendingCarry(round.id)).toString() : round.carryInUsdc,
     // Open rounds value the stake at today's price; closed rounds keep the price they were placed at.
     solUsd: round.status === "open" ? await solUsd() : round.solUsd,
@@ -579,4 +584,18 @@ async function walletWeight(roundId: number, wallet: string): Promise<bigint> {
   const snapshotted = config.executionMode === "live" || (await prisma.holderSnapshot.count({ where: { roundId } })) > 0;
   if (!snapshotted) return 1n;
   return (await snapshotWeight(roundId, wallet)) ?? 0n;
+}
+
+/** A settled day's claim tree never changes, so it's built once per day and reused for every request. */
+const settledTrees = new Map<string, Promise<Awaited<ReturnType<typeof roundDistribution>>>>();
+function settledTree(roundId: number, payout: bigint) {
+  const key = `${roundId}:${payout}`;
+  let tree = settledTrees.get(key);
+  if (!tree) {
+    tree = roundDistribution(roundId, payout);
+    // A failed build shouldn't be remembered.
+    tree.catch(() => settledTrees.delete(key));
+    settledTrees.set(key, tree);
+  }
+  return tree;
 }

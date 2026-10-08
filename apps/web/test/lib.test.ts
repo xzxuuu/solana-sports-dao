@@ -13,6 +13,7 @@ function round(crowd: number[], voters: number): RoundView {
     voters,
     crowdWeight: voters,
     sampleCommit: "",
+    serverTime: "2026-10-08T12:00:00.000Z",
     treasuryLamports: "0",
     dailyFeeLamports: "0",
     solUsd: 0,

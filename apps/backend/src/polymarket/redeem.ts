@@ -41,6 +41,8 @@ export async function redeemWinningShares(input: {
       args: [config.collateralToken as `0x${string}`, `0x${"0".repeat(64)}`, conditionId, [input.outcomeIndex === 0 ? 1n : 2n]],
     });
   }
-  await reader.waitForTransactionReceipt({ hash });
+  // viem returns a reverted receipt rather than throwing, so check it: a reverted redeem paid nothing.
+  const receipt = await reader.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error(`redeem ${hash} reverted`);
   return hash;
 }

@@ -16,9 +16,7 @@ const STATUS = {
 
 export function RoundCard({ round }: { round: RoundView }) {
   const [open, setOpen] = useState(false);
-  const stake = usdc(round.stakeUsdc);
   const paid = usdc(round.payoutUsdc);
-  const net = paid - stake;
   const status = STATUS[round.status];
   // Busiest first, the same order as the board.
   const games = groupGames(round.proposals).sort((a, b) => b.volume - a.volume);
@@ -37,7 +35,11 @@ export function RoundCard({ round }: { round: RoundView }) {
         </div>
         <div className="flex items-center gap-2">
           {round.status === "settled" ? (
-            <span className={`numeral text-2xl ${net >= 0 ? "text-volt" : "text-loss"}`}>{money(net, { sign: true })}</span>
+            paid > 0 ? (
+              <span className="numeral text-2xl text-volt">+{money(paid, { cents: false })} to holders</span>
+            ) : (
+              <span className="chip">No win · holders keep their fees</span>
+            )
           ) : null}
           <span className={`chip ${status.className}`}>
             {round.status === "executed" ? <span className="h-1.5 w-1.5 animate-blink rounded-full bg-ice" /> : null}

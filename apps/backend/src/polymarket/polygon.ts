@@ -52,11 +52,14 @@ export async function signCollateralTransfer(to: string, amount: bigint): Promis
  * receipt, or "stale" if its nonce went to a different transaction, so it can
  * never land and is safe to re-sign.
  */
+/** The transfer mined but failed on chain, so no money moved and its nonce is used up. */
+export class TransferReverted extends Error {}
+
 export async function sendSigned(raw: `0x${string}`, hash: `0x${string}`): Promise<"mined" | "stale"> {
   const { account, reader } = polygonClients();
   const receipt = await reader.getTransactionReceipt({ hash }).catch(() => null);
   if (receipt) {
-    if (receipt.status !== "success") throw new Error(`polygon transaction ${hash} reverted`);
+    if (receipt.status !== "success") throw new TransferReverted(`polygon transaction ${hash} reverted`);
     return "mined";
   }
   try {
@@ -69,7 +72,7 @@ export async function sendSigned(raw: `0x${string}`, hash: `0x${string}`): Promi
     if (!/already known|known transaction/i.test(String(error))) throw error;
   }
   const mined = await reader.waitForTransactionReceipt({ hash });
-  if (mined.status !== "success") throw new Error(`polygon transaction ${hash} reverted`);
+  if (mined.status !== "success") throw new TransferReverted(`polygon transaction ${hash} reverted`);
   return "mined";
 }
 

@@ -57,6 +57,8 @@ export function proposalPda(programId: PublicKey, roundId: number, index: number
 type OnChainRound = {
   status: Record<string, unknown>;
   proposalCount: number;
+  /** Set once a tally is posted, even an empty one; record_tally refuses a second. */
+  tallied: boolean;
   totalVoteWeight: BN;
   cardsRoot: number[];
   book: { proposalIndex: number; stakeLamports: BN }[];

@@ -9,7 +9,7 @@ const SOL = 1_000_000_000;
 
 export const config = {
   executionMode: process.env.EXECUTION_MODE === "live" ? "live" : "paper",
-  port: Number(process.env.PORT ?? 8787),
+  port: num(process.env.PORT, 8787),
   databaseUrl: process.env.DATABASE_URL ?? "postgresql://dao:dao@localhost:5432/dao_bet",
   solanaRpc: process.env.SOLANA_RPC_URL ?? "",
   programId: process.env.PROGRAM_ID ?? "AnPAy93SKwXmGTcZ6dWJpVkkhec6DbfydsF1ptrzPojw",
@@ -36,21 +36,28 @@ export const config = {
   closeHourUtc: clampInt(process.env.ROUND_CLOSE_HOUR_UTC, 16, 0, 23),
   /** First pass takes this many games per sport, then the slate fills by trading volume. */
   /** A game only makes the slate if its thinnest market has this much order-book depth, so the bet can fill. */
-  minLiquidityUsd: Number(process.env.MIN_LIQUIDITY_USD ?? 10_000),
+  minLiquidityUsd: num(process.env.MIN_LIQUIDITY_USD, 10_000),
   /** ...and a bid-ask spread no wider than this (0.05 = five cents). */
-  maxSpread: Number(process.env.MAX_SPREAD ?? 0.05),
+  maxSpread: num(process.env.MAX_SPREAD, 0.05),
   /** ...and at least this many dollars traded on it in the last 24 hours. */
-  minVolumeUsd: Number(process.env.MIN_VOLUME_USD ?? 5_000),
+  minVolumeUsd: num(process.env.MIN_VOLUME_USD, 5_000),
 
   /** Paper mode stands in for the on-chain treasury with these numbers. */
-  paperTreasuryLamports: String(Math.round(Number(process.env.PAPER_TREASURY_SOL ?? 18.4) * SOL)),
-  paperDailyFeeLamports: String(Math.round(Number(process.env.PAPER_DAILY_FEE_SOL ?? 1.82) * SOL)),
+  paperTreasuryLamports: String(Math.round(num(process.env.PAPER_TREASURY_SOL, 18.4) * SOL)),
+  paperDailyFeeLamports: String(Math.round(num(process.env.PAPER_DAILY_FEE_SOL, 1.82) * SOL)),
   /** Used when the live SOL price can't be fetched. */
-  fallbackSolUsd: Number(process.env.FALLBACK_SOL_USD ?? 150),
+  fallbackSolUsd: num(process.env.FALLBACK_SOL_USD, 150),
 };
 
-function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+/** A numeric setting: blank or non-numeric falls back to the default rather than becoming 0 or NaN. */
+function num(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === "") return fallback;
   const value = Number(raw);
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  const value = num(raw, fallback);
   if (!Number.isInteger(value)) return fallback;
   return Math.min(max, Math.max(min, value));
 }

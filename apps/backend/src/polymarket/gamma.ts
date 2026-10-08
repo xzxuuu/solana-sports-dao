@@ -74,7 +74,15 @@ const teamCache = new Map<string, { at: number; teams: GammaTeam[] }>();
 /** Every league Polymarket lists, by slug, for names and tags. */
 async function leagues(): Promise<Map<string, League>> {
   if (leagueCache && Date.now() - leagueCache.at < 6 * HOUR) return leagueCache.leagues;
-  const sports = (await getJson("/sports")) as GammaSport[];
+  let sports: GammaSport[];
+  try {
+    sports = (await getJson("/sports")) as GammaSport[];
+    if (!Array.isArray(sports)) throw new Error("sports list was not an array");
+  } catch (error) {
+    // Without the list, each league falls back to its slug, so one bad response doesn't cost the whole scan.
+    console.warn("sports list unavailable; using league slugs", error);
+    return leagueCache?.leagues ?? new Map<string, League>();
+  }
   const found = new Map<string, League>();
   for (const sport of sports) {
     if (!sport.sport) continue;
@@ -216,7 +224,8 @@ function headToHeadGame(league: League, slug: string, markets: GammaMarket[], ro
     gameStart,
     volume: dayVolume(market),
     liquidity: Number(market.liquidityNum ?? 0),
-    spread: Number(market.spread ?? 0),
+    // A market that doesn't report its spread fails the spread check rather than passing as a tight one.
+    spread: market.spread === undefined ? Number.NaN : Number(market.spread),
     sides,
   };
 }
@@ -258,7 +267,7 @@ function soccerGame(league: League, slug: string, markets: GammaMarket[], roster
     gameStart: wins[0].gameStart,
     volume: dayVolume(wins[0].market),
     liquidity: Math.min(...wins.map((win) => Number(win.market.liquidityNum ?? 0))),
-    spread: Math.max(...wins.map((win) => Number(win.market.spread ?? 0))),
+    spread: Math.max(...wins.map((win) => (win.market.spread === undefined ? Number.NaN : Number(win.market.spread)))),
     sides,
   };
 }

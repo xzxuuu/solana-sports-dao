@@ -22,8 +22,8 @@ import { roundDistribution } from "./payouts";
 import { lamportsToUsdc, solUsd } from "./prices";
 import { createDepositAddresses, createWithdrawAddresses, bridgeStatus } from "./polymarket/bridge";
 import { fetchPrices } from "./polymarket/gamma";
-import { placeOutcomeBuy } from "./polymarket/clob";
-import { collateralBalance, positionBalance, sendSigned, signCollateralTransfer } from "./polymarket/polygon";
+import { OrderKilledError, placeOutcomeBuy } from "./polymarket/clob";
+import { TransferReverted, collateralBalance, positionBalance, sendSigned, signCollateralTransfer } from "./polymarket/polygon";
 import { redeemWinningShares } from "./polymarket/redeem";
 import { openHolderSnapshot, takeClosingCheck, takeDueChecks } from "./holders";
 import { claimCarry } from "./carry";
@@ -92,7 +92,8 @@ export async function executeLiveBook(round: Round & { proposals: Proposal[] }):
   let onChain = existing;
   // If a previous tick got partway through, pick up where it stopped instead of retrying a finished step.
   if ("open" in existing.status) {
-    if (existing.totalVoteWeight.isZero()) {
+    // An empty tally is still a tally: once posted, record_tally refuses a second, so this must key on the chain's flag.
+    if (!existing.tallied) {
       // Weights are final only after the closing balance check.
       await takeClosingCheck(round.id, readGovernanceBalances);
       await publishSnapshotRoot(round.id);
@@ -225,6 +226,38 @@ function betAmount(budget: bigint, bet: Bet): bigint {
 const PLACING = "placing";
 
 /**
+ * Collateral already spoken for by other live rounds. A round's unspent budget
+ * and any winnings it has redeemed but not yet sent out stay in the wallet
+ * until they're withdrawn or carried, so no other round's budget may use them.
+ * Carry no later round has claimed yet is reserved as well.
+ */
+async function reservedByOtherRounds(roundId: number): Promise<bigint> {
+  const others = await prisma.execution.findMany({
+    where: { mode: "live", stage: { not: "distributed" }, roundId: { not: roundId } },
+    include: { round: { include: { bets: true } } },
+  });
+  let reserved = 0n;
+  for (const other of others) {
+    // A round whose leftovers a later round already claimed as carry budgets them itself.
+    if (other.round.carriedIntoId !== null) continue;
+    let winnings = 0n;
+    for (const bet of other.round.bets) {
+      // Winnings and refunds redeemed to collateral, or recorded as about to be.
+      if (bet.redeemTx !== null && bet.status !== "lost" && bet.status !== "skipped") winnings += BigInt(bet.payoutUsdc);
+    }
+    // Once a round is withdrawing, its holders' share has been sent; what remains is its treasury share.
+    const sent = other.stage === "withdrawing" ? BigInt(other.withdrawUsdc ?? "0") : 0n;
+    reserved += BigInt(other.heldUsdc) + (winnings > sent ? winnings - sent : 0n);
+  }
+  const carried = await prisma.round.findMany({
+    where: { id: { not: roundId }, carriedIntoId: null, NOT: { carryOutUsdc: "0" }, execution: { mode: "live", stage: "distributed" } },
+    select: { carryOutUsdc: true },
+  });
+  for (const round of carried) reserved += BigInt(round.carryOutUsdc);
+  return reserved;
+}
+
+/**
  * Spend the round's bridged stake on its book, one line at a time, each
  * shortly before its own game (see `fillDecision`): late news is priced in,
  * and a line the market turned on since the lock sits out with its stake held
@@ -238,10 +271,7 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
   let held = BigInt(execution.heldUsdc);
   if (budget === null) {
     const expected = BigInt(round.stakeUsdc);
-    const others = await prisma.execution.findMany({
-      where: { mode: "live", stage: { in: ["funding", "ordered"] }, roundId: { not: round.id } },
-    });
-    const reserved = others.reduce((sum, other) => sum + BigInt(other.heldUsdc), 0n);
+    const reserved = await reservedByOtherRounds(round.id);
     const balance = await io.collateralBalance();
     const available = balance > reserved ? balance - reserved : 0n;
     // Carried money is already in the wallet. The bridge swaps today's SOL at its own rate; anything
@@ -302,9 +332,13 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
         prisma.execution.update({ where: { roundId: round.id }, data: { heldUsdc: held.toString() } }),
       ]);
     } catch (error) {
-      // Orders are fill-or-kill, so a failed one spent nothing. It's tried again next tick
-      // until its game starts, then sits out. The other lines carry on meanwhile.
-      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: null } });
+      if (error instanceof OrderKilledError) {
+        // Fill-or-kill and refused, so nothing was spent: try again next tick until the game starts.
+        await prisma.bet.update({ where: { id: bet.id }, data: { orderId: null } });
+      }
+      // Any other error may have matched before it failed (a timeout after the market accepted the order,
+      // or a lost database write). The line stays marked as placing, so the next tick checks the wallet's
+      // shares before it buys again.
       waiting = true;
       failure ??= error;
     }
@@ -377,7 +411,18 @@ async function redeemAndWithdraw(execution: LiveExecution): Promise<void> {
     };
   }
 
-  const sent = await io.sendSigned(execution.withdrawRaw as `0x${string}`, execution.withdrawTx as `0x${string}`);
+  let sent: "mined" | "stale";
+  try {
+    sent = await io.sendSigned(execution.withdrawRaw as `0x${string}`, execution.withdrawTx as `0x${string}`);
+  } catch (error) {
+    if (!(error instanceof TransferReverted)) throw error;
+    // The transfer reverted on chain, so no money moved. Sign it again with a fresh nonce on the next tick.
+    await prisma.execution.update({
+      where: { roundId: round.id },
+      data: { withdrawTx: null, withdrawRaw: null, detail: "withdrawal reverted on chain; signing it again" },
+    });
+    return;
+  }
   if (sent === "stale") {
     // The nonce went elsewhere, so this transfer can never land. Sign it again next tick.
     await prisma.execution.update({ where: { roundId: round.id }, data: { withdrawTx: null, withdrawRaw: null } });
@@ -406,9 +451,14 @@ async function distribute(execution: LiveExecution): Promise<void> {
 
   let payout = 0n;
   if (BigInt(execution.withdrawUsdc ?? "0") > 0n && execution.withdrawTo) {
-    const transfers = await io.bridgeStatus(execution.withdrawTo);
-    if (!transfers.some((transfer) => transfer.status === "COMPLETED")) return;
+    // The deposit address is reused every day, so only transfers for this round's exact amount count.
+    const transfers = (await io.bridgeStatus(execution.withdrawTo)).filter((transfer) => transfer.fromAmountBaseUnit === execution.withdrawUsdc);
+    if (transfers.some((transfer) => transfer.status === "FAILED")) {
+      await prisma.execution.update({ where: { roundId: round.id }, data: { detail: `bridge transfer of ${execution.withdrawUsdc} failed; needs attention` } });
+      return;
+    }
     if (transfers.some((transfer) => BRIDGE_IN_FLIGHT.has(transfer.status ?? ""))) return;
+    if (!transfers.some((transfer) => transfer.status === "COMPLETED")) return;
     payout = await io.keeperUsdcBalance();
     if (payout === 0n) return;
   }

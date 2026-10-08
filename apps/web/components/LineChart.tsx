@@ -74,8 +74,10 @@ export function LineChart({
 
   if (error) return <p className="py-6 text-center text-xs text-mute">{error}</p>;
   if (!view) return <div className="h-40 animate-pulse rounded-xl bg-raised/40" />;
-  const all = series.flatMap((side) => side.points);
-  if (all.length < 2) return <p className="py-6 text-center text-xs text-mute">Not enough trading yet to draw a line.</p>;
+  // A side can come back with no price history; draw only the sides that have some.
+  const drawable = series.filter((side) => side.points.length >= 2);
+  if (drawable.length === 0) return <p className="py-6 text-center text-xs text-mute">Not enough trading yet to draw a line.</p>;
+  const all = drawable.flatMap((side) => side.points);
 
   const width = 600;
   const height = 160;
@@ -83,7 +85,7 @@ export function LineChart({
   const t0 = Math.min(...all.map((point) => point.t));
   const t1 = Math.max(...all.map((point) => point.t));
   const x = (t: number) => pad.left + ((t - t0) / Math.max(1, t1 - t0)) * (width - pad.left - pad.right);
-  const main = series.find((side) => side.index === focused) ?? series[0];
+  const main = drawable.find((side) => side.index === focused) ?? drawable[0];
   const prices = main.points.map((point) => point.p);
   // Zoom to this team's range, at least 8 points tall so noise doesn't look like a swing.
   const middle = (Math.min(...prices) + Math.max(...prices)) / 2;
@@ -126,7 +128,7 @@ export function LineChart({
           viewBox={`0 0 ${width} ${height}`}
           className="h-40 w-full overflow-visible"
           role="img"
-          aria-label={series.map((side) => `${side.team} ${Math.round((side.points.at(-1)?.p ?? 0) * 100)}%`).join(", ")}
+          aria-label={drawable.map((side) => `${side.team} ${Math.round((side.points.at(-1)?.p ?? 0) * 100)}%`).join(", ")}
           onMouseLeave={() => setHover(null)}
           onMouseMove={(event) => {
             const box = event.currentTarget.getBoundingClientRect();
@@ -202,7 +204,7 @@ export function LineChart({
               <span>Traded{range === "1W" ? " (6h)" : " (1h)"}</span>
               <b className="text-ink">{money(atVolume, { cents: false })}</b>
             </p>
-            {series.map((side) => {
+            {drawable.map((side) => {
               const point = side.points.reduce((best, item) => (Math.abs(item.t - at.t) < Math.abs(best.t - at.t) ? item : best), side.points[0]);
               return (
                 <p key={side.index} className="flex justify-between gap-3 tabular-nums">
@@ -218,7 +220,7 @@ export function LineChart({
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
         <span className="text-mute">Showing</span>
-        {series.map((side) => {
+        {drawable.map((side) => {
           const first = side.points[0]?.p ?? 0;
           const last = side.points.at(-1)?.p ?? 0;
           const cents = Math.round((last - first) * 100);

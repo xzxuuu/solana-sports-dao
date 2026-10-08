@@ -1,6 +1,9 @@
 import { config, assertLiveConfig } from "../config";
 import { polygonClients } from "./polygon";
 
+/** The market refused a fill-or-kill order. Nothing was spent, so the line can be tried again. */
+export class OrderKilledError extends Error {}
+
 export type BuyRequest = {
   conditionId: string;
   tokenId: string;
@@ -84,7 +87,7 @@ export async function placeOutcomeBuy(request: BuyRequest): Promise<{ orderId: s
     clob.OrderType.FOK,
   );
   if (!response.success || !response.orderID) {
-    throw new Error(`order for ${request.tokenId} didn't fill: ${response.errorMsg || response.status || "no reason given"}`);
+    throw new OrderKilledError(`order for ${request.tokenId} didn't fill: ${response.errorMsg || response.status || "no reason given"}`);
   }
   return { orderId: response.orderID };
 }

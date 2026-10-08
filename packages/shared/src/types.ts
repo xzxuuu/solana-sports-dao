@@ -158,6 +158,8 @@ export type RoundView = {
   crowdWeight: number;
   /** SHA-256 of the secret seed behind the day's random balance checks. Empty in practice season. */
   sampleCommit: string;
+  /** The server's clock when this was sent, so the board can lock picks on server time, not the device's. */
+  serverTime: string;
   treasuryLamports: string;
   dailyFeeLamports: string;
   /** SOL price used to value the stake. */

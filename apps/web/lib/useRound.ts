@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { RoundView } from "@dao-bet/shared";
 import { api } from "./api";
+import { syncServerTime } from "./clock";
 
 type State = { round: RoundView | null; loaded: boolean; error: string | null };
 
@@ -20,7 +21,10 @@ function emit(next: Partial<State>) {
 function refresh(): Promise<void> {
   inflight ??= api
     .currentRound()
-    .then((round) => emit({ round, loaded: true, error: null }))
+    .then((round) => {
+      syncServerTime(round?.serverTime);
+      emit({ round, loaded: true, error: null });
+    })
     .catch((error: unknown) => emit({ loaded: true, error: error instanceof Error ? error.message : "Couldn't load today's games." }))
     .finally(() => {
       inflight = null;

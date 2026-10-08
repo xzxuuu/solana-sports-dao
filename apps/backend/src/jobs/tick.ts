@@ -108,7 +108,8 @@ async function maintainOpenRound(): Promise<void> {
 
   const [from, to] = slateWindow(round);
   const candidates = await fetchCandidateGames(from, to);
-  await refreshPrices(round.proposals, candidates);
+  // Odds only move while picks are open. After the lock they're the price the bet is judged against.
+  if (Date.now() < round.endTs.getTime()) await refreshPrices(round.proposals, candidates);
   const added = pickAdditions(round.proposals, candidates, slateLimit(round.endTs.getTime(), Date.now()));
   if (added.length > 0) {
     await appendGames(round.id, round.proposals, added);

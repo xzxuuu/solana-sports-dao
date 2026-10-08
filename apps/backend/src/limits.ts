@@ -24,19 +24,28 @@ export function rateLimit(options: { windowMs: number; max: number; key: (c: Con
 }
 
 /**
- * The client's address. Next's rewrite proxy doesn't add X-Forwarded-For, so
- * behind it every visitor shares one address unless a load balancer in front
- * sets the header. Use this only for a loose backstop limit.
+ * The client's address. The platform's edge appends the address it saw to
+ * X-Forwarded-For, so the last entry is the trustworthy one; anything before it
+ * came from the client and can be anything. Next's rewrite proxy doesn't add
+ * the header, so behind it every visitor shares one address. Use this only for
+ * a loose backstop limit.
  */
 export function clientAddress(c: Context): string {
-  const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+  const entries = (c.req.header("x-forwarded-for") ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
+  const forwarded = entries.at(-1);
   if (forwarded) return forwarded;
   const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming;
   return incoming?.socket?.remoteAddress ?? "local";
 }
 
-/** The voter id in a JSON write body, so one browser can't flood the API. */
+/**
+ * The voter in a JSON write body, paired with the client's address. The voter
+ * alone is client-chosen, so keying on it by itself would let anyone spend
+ * another wallet's allowance; pairing it with the address keeps that to one
+ * client at a time.
+ */
 export async function voterKey(c: Context): Promise<string> {
   const body = (await c.req.json().catch(() => null)) as { voter?: unknown } | null;
-  return typeof body?.voter === "string" ? `voter:${body.voter.slice(0, 100)}` : `addr:${clientAddress(c)}`;
+  const address = clientAddress(c);
+  return typeof body?.voter === "string" ? `voter:${body.voter.slice(0, 100)}@${address}` : `addr:${address}`;
 }

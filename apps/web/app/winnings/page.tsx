@@ -174,19 +174,38 @@ function Collect() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [claimError, setClaimError] = useState("");
+
+  // A wallet switch can leave an older request in flight; its answer must not land on the new wallet.
   useEffect(() => {
-    api.claim(publicKey?.toBase58()).then(setClaim).catch(() => setClaim(null));
+    let current = true;
+    setClaimError("");
+    api
+      .claim(publicKey?.toBase58())
+      .then((next) => current && setClaim(next))
+      .catch(() => {
+        if (!current) return;
+        setClaim(null);
+        setClaimError("Couldn't load your winnings. Refresh the page to try again.");
+      });
+    return () => {
+      current = false;
+    };
   }, [publicKey]);
 
   useEffect(() => {
+    let current = true;
     if (!publicKey || !GOVERNANCE_MINT) {
       setTokens(null);
       return;
     }
     connection
       .getTokenAccountBalance(associatedTokenAddress(new PublicKey(GOVERNANCE_MINT), publicKey))
-      .then((balance) => setTokens(balance.value.uiAmountString ?? "0"))
-      .catch(() => setTokens("0"));
+      .then((balance) => current && setTokens(balance.value.uiAmountString ?? "0"))
+      .catch(() => current && setTokens("0"));
+    return () => {
+      current = false;
+    };
   }, [connection, publicKey]);
 
   async function collect(event: React.MouseEvent<HTMLButtonElement>) {
@@ -211,12 +230,18 @@ function Collect() {
       setClaim(await api.claim(publicKey.toBase58()));
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "The claim didn't go through.");
+      // Some rounds may have paid before the failure. Re-read what's still owed so a retry skips them.
+      await api
+        .claim(publicKey.toBase58())
+        .then(setClaim)
+        .catch(() => undefined);
     } finally {
       setBusy(false);
     }
   }
 
   const claimable = claim ? usdc(claim.claimableUsdc) : 0;
+  const loaded = claim !== null || publicKey === null;
 
   return (
     <section className="panel overflow-hidden">
@@ -225,9 +250,9 @@ function Collect() {
           <Icon name="coins" className="h-3.5 w-3.5" /> Collect
         </p>
         <p className="numeral mt-3 text-6xl leading-none">
-          <CountUp value={claimable} format={(value) => money(value, { cents: true })} />
+          {loaded ? <CountUp value={claimable} format={(value) => money(value, { cents: true })} /> : claimError ? "—" : "…"}
         </p>
-        <p className="mt-1 text-xs font-medium text-mute">ready for this wallet</p>
+        <p className="mt-1 text-xs font-medium text-mute">{claimError || "ready for this wallet"}</p>
       </div>
       <div className="space-y-3 p-6 pt-4">
         {LIVE ? <Row label="Tokens held" value={publicKey ? (GOVERNANCE_MINT ? tokens ?? "…" : "Mint not set") : "Connect wallet"} /> : null}

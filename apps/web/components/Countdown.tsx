@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { serverNow } from "../lib/clock";
 
 export function useCountdown(endTs: string | null): { ms: number; parts: [string, string, string] } {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    const id = window.setInterval(() => setNow(serverNow()), 1000);
     return () => window.clearInterval(id);
   }, []);
   const ms = endTs ? Math.max(0, new Date(endTs).getTime() - now) : 0;

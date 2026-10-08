@@ -58,6 +58,10 @@ export default function BoardPage() {
       })
       .catch(() => {
         if (cancelled) return;
+        // Indexes restart each day, so last round's picks would land on different games. Start empty.
+        setSaved({});
+        setMine({});
+        setFocus({});
         setLoadedFor(key);
         setToast({ kind: "error", text: "Couldn't load your saved picks. Saving now will replace them." });
       });

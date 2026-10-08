@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { before, beforeEach, describe, it } from "node:test";
 import { BN } from "@coral-xyz/anchor";
 import { Keypair } from "@solana/web3.js";
+import { OrderKilledError } from "../src/polymarket/clob";
+import { TransferReverted } from "../src/polymarket/polygon";
 
 const url = process.env.TEST_DATABASE_URL;
 const skip = !url
@@ -34,8 +36,10 @@ function fakeWorld() {
     signed: new Map<string, { to: string; amount: bigint }>(),
     mined: new Set<string>(),
     /** What sendSigned does next: "send", "throw" (a crash after signing), or "stale". */
-    sendQueue: [] as ("throw" | "stale")[],
-    bridge: new Map<string, { status: string }[]>(),
+    sendQueue: [] as ("throw" | "stale" | "revert")[],
+    /** Token ids whose order fills on Polymarket but whose reply is lost on the way back. */
+    lostReplies: new Set<string>(),
+    bridge: new Map<string, { status: string; fromAmountBaseUnit?: string }[]>(),
     keeperUsdc: 0n,
     chain: new Map<number, { status: Record<string, object>; payoutUsdc: bigint }>(),
     distributions: [] as { roundId: number; payout: bigint; deposit: bigint }[],
@@ -47,13 +51,14 @@ function fakeWorld() {
     positionBalance: async (tokenId: string) => world.shares.get(tokenId) ?? 0n,
     // Every line trades at 50 cents, so each dollar buys two shares.
     placeOutcomeBuy: async (request: { tokenId: string; usdcAmount: number; limitPrice: number }) => {
-      if (world.failingTokens.has(request.tokenId)) throw new Error("no liquidity to fill");
+      if (world.failingTokens.has(request.tokenId)) throw new OrderKilledError("no liquidity to fill");
       world.limits.push(request.limitPrice);
       const units = BigInt(Math.round(request.usdcAmount * 1e6));
       assert.ok(units <= world.collateral, "an order spent collateral the wallet doesn't have");
       world.collateral -= units;
       world.shares.set(request.tokenId, (world.shares.get(request.tokenId) ?? 0n) + units * 2n);
       world.orders.push({ tokenId: request.tokenId, units });
+      if (world.lostReplies.has(request.tokenId)) throw new Error("socket hang up after the market matched");
       return { orderId: `order-${(counter += 1)}` };
     },
     redeemWinningShares: async (proposal: { tokenId: string }) => {
@@ -70,12 +75,13 @@ function fakeWorld() {
     sendSigned: async (_raw: `0x${string}`, hash: `0x${string}`) => {
       const next = world.sendQueue.shift();
       if (next === "stale") return "stale" as const;
+      if (next === "revert") throw new TransferReverted("polygon transaction reverted");
       const transfer = world.signed.get(hash);
       assert.ok(transfer);
       if (!world.mined.has(hash)) {
         world.mined.add(hash);
         world.collateral -= transfer.amount;
-        world.bridge.set(transfer.to, [{ status: "PROCESSING" }]);
+        world.bridge.set(transfer.to, [...(world.bridge.get(transfer.to) ?? []), { status: "PROCESSING", fromAmountBaseUnit: transfer.amount.toString() }]);
       }
       if (next === "throw") throw new Error("connection reset after broadcast");
       return "mined" as const;
@@ -101,7 +107,7 @@ function fakeWorld() {
   const land = () => {
     for (const [address, transfers] of world.bridge) {
       if (transfers.every((transfer) => transfer.status === "COMPLETED")) continue;
-      world.bridge.set(address, [{ status: "COMPLETED" }]);
+      world.bridge.set(address, transfers.map((transfer) => ({ ...transfer, status: "COMPLETED" })));
       const sent = [...world.signed.entries()].find(([hash, transfer]) => transfer.to === address && world.mined.has(hash));
       if (sent) world.keeperUsdc += sent[1].amount;
     }
@@ -335,6 +341,57 @@ describe("live follow-up", { skip, concurrency: false }, () => {
     assert.deepEqual([moved.status, moved.orderId, moved.payoutUsdc], ["skipped", "moved", String(15n * USDC)]);
     assert.equal(seven.heldUsdc, String(15n * USDC), "its stake rides back with the withdrawal");
     assert.equal(world.orders.length, 2, "nothing was bought for the moved line");
+  });
+
+  it("does not buy a line twice when the reply to a filled order is lost", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(11, 10n * USDC, [{ share: 1, startsIn: SOON }]);
+    world.collateral = 10n * USDC;
+    // The market matches the order, but the reply never arrives.
+    world.lostReplies.add("1100");
+    await live.liveFollowUp();
+    assert.equal(world.orders.length, 1);
+    assert.equal((await prisma.bet.findFirstOrThrow({ where: { roundId: 11 } })).orderId, "placing", "the line stays marked until its shares are checked");
+    // The next tick finds the shares and records the fill instead of buying again.
+    world.lostReplies.clear();
+    await live.liveFollowUp();
+    assert.equal(world.orders.length, 1, "no second buy");
+    assert.equal((await prisma.bet.findFirstOrThrow({ where: { roundId: 11 } })).orderId, "recovered");
+    assert.equal((await execution(11)).stage, "ordered");
+  });
+
+  it("never spends winnings another round is still withdrawing", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(21, 10n * USDC, [{ share: 1, startsIn: SOON }]);
+    world.collateral = 10n * USDC;
+    await live.liveFollowUp();
+    await grade(21, "won");
+    // Round 22's bridged stake lands before the tick. Round 21 redeems $20 of winnings, sends its $18 share,
+    // and keeps $2 for carry. Only the $100 that's left after that is free for round 22.
+    world.collateral += 100n * USDC;
+    await liveRound(22, 110n * USDC, [{ share: 1, startsIn: 5 * 3_600_000 }]);
+    await live.liveFollowUp();
+    assert.equal((await execution(21)).stage, "withdrawing");
+    assert.equal((await execution(22)).budgetUsdc, String(100n * USDC));
+  });
+
+  it("signs a reverted withdrawal again with a fresh nonce", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(31, 10n * USDC, [{ share: 1, startsIn: SOON }]);
+    world.collateral = 10n * USDC;
+    await live.liveFollowUp();
+    await grade(31, "won");
+    world.sendQueue.push("revert");
+    await live.liveFollowUp();
+    const reverted = await execution(31);
+    assert.deepEqual([reverted.stage, reverted.withdrawRaw], ["ordered", null]);
+    await live.liveFollowUp();
+    assert.equal((await execution(31)).stage, "withdrawing");
+    assert.equal(world.mined.size, 1, "only the fresh transfer moved money");
+    assert.equal(world.signed.size, 2);
   });
 
   it("keeps retrying an order until its game starts", async () => {
