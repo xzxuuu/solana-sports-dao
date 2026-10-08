@@ -25,7 +25,7 @@ export function RuleDemo() {
     <div className="grid gap-5 lg:grid-cols-2">
       <div className="panel p-5 sm:p-6">
         <div className="mb-4 flex items-center justify-between">
-          <p className="eyebrow">The crowd&apos;s average</p>
+          <p className="eyebrow">Where the room&apos;s points are</p>
           <button type="button" onClick={() => setCrowd(TEAMS.map((team) => team.start))} className="text-xs font-medium text-mute hover:text-volt">
             Reset
           </button>
@@ -51,7 +51,7 @@ export function RuleDemo() {
                   max={60}
                   step={5}
                   value={crowd[index]}
-                  aria-label={`${team.name} crowd percent`}
+                  aria-label={`${team.name}: share of the room's points`}
                   onChange={(event) => {
                     const next = [...crowd];
                     next[index] = Number(event.target.value);
@@ -66,13 +66,13 @@ export function RuleDemo() {
           ))}
         </ul>
         <p className="mt-5 text-sm text-mute">
-          The dashed line on each slider is the {CONVICTION_FLOOR}% bar. Push anything over it and watch the ticket change.
+          The dashed line is the {CONVICTION_FLOOR}% cutoff. Drag a team past it and watch what gets bet.
         </p>
       </div>
 
       <div className="panel relative overflow-hidden p-5 sm:p-6">
         <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-volt/10 blur-3xl" />
-        <p className="eyebrow text-volt">What the group bets</p>
+        <p className="eyebrow text-volt">What gets bet</p>
         <ul className="relative mt-4 space-y-3">
           {TEAMS.map((team, index) => {
             const line = kept.get(index);
@@ -103,8 +103,10 @@ export function RuleDemo() {
         </ul>
         <p className="relative mt-4 text-sm text-mute">
           {book.length === 0
-            ? "Nothing clears the bar, so nothing gets bet. The pot rolls to tomorrow."
-            : `${book.length} ${book.length === 1 ? "line splits" : "lines split"} the day's pot in proportion to the crowd's numbers.`}
+            ? "No team reaches the cutoff, so nothing gets bet. The pot rolls to tomorrow."
+            : book.length === 1
+              ? "The whole pot goes on one team."
+              : `The pot is split across ${book.length} bets, more on the teams the room is surest of.`}
         </p>
       </div>
     </div>

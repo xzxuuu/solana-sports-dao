@@ -25,22 +25,22 @@ const EXAMPLE = [
 const MOVES = [
   {
     title: `Hold ${BRAND.ticker}`,
-    body: "Your tokens are your seat and your share. Every holder gets paid when the room wins, picks or not.",
+    body: "Your tokens are your vote and your share. Every holder gets paid when the room wins, whether they picked that day or not.",
     Visual: CoinVisual,
   },
   {
-    title: "Call the slate",
-    body: "Spread 100 points across tonight's games. Pile them on one lock or hedge across five. Sign it, no gas.",
+    title: "Make your picks",
+    body: "Split 100 points across tonight's games. Go all in on the one you're sure of, or spread them out. Saving your picks is free.",
     Visual: RingVisual,
   },
   {
-    title: "The locks get bet",
-    body: `At the close, the room's surest calls, up to ${MAX_FILLED_LINES}, clearing ${CONVICTION_FLOOR}%, take the day's pot on Polymarket. Everything else sits out.`,
+    title: "Top picks get bet",
+    body: `When picks lock, the room's top ${MAX_FILLED_LINES} teams get bet on Polymarket, as long as each has at least ${CONVICTION_FLOOR}% of the points. Everything else sits out.`,
     Visual: LockVisual,
   },
   {
     title: "Collect on wins",
-    body: "Winnings come back as USDC. Ninety percent goes to every holder by weight, pickers included. The other ten rides on the next day's bet.",
+    body: "Wins pay out in USDC. 90% goes to every holder, based on how much they hold. The other 10% goes into the next day's bet.",
     Visual: CollectVisual,
   },
 ];
@@ -238,8 +238,8 @@ function CollectVisual({ active }: { active: boolean }) {
         <div className="h-full bg-ice transition-[width] delay-500 duration-700 ease-out" style={{ width: on ? "10%" : "0%" }} />
       </div>
       <div className="mt-2 flex justify-between text-[11px] text-mute">
-        <span>90% to every holder</span>
-        <span className="text-ice">10% back in the pot</span>
+        <span>90% to holders</span>
+        <span className="text-ice">10% to the next bet</span>
       </div>
     </div>
   );
@@ -247,9 +247,9 @@ function CollectVisual({ active }: { active: boolean }) {
 
 const NUMBERS = [
   { value: 100, suffix: "", label: "points per holder, every night" },
-  { value: CONVICTION_FLOOR, suffix: "%", label: "of the room before a line gets bet" },
-  { value: MAX_FILLED_LINES, suffix: "", label: "lines at most, so the pot stays sharp" },
-  { value: RANDOM_SAMPLES + 2, suffix: "", label: "balance checks a day, at random times" },
+  { value: CONVICTION_FLOOR, suffix: "%", label: "of the room's points needed to bet a team" },
+  { value: MAX_FILLED_LINES, suffix: "", label: "bets a day at most, so the pot stays focused" },
+  { value: RANDOM_SAMPLES + 2, suffix: "", label: "random balance checks a day, so nobody can game it" },
 ];
 
 /** The rules that keep it fair, counting up as they arrive. */
@@ -258,9 +258,9 @@ export function Numbers() {
     <section className="py-20">
       <Reveal>
         <h2 className="max-w-2xl font-display text-5xl font-black uppercase leading-[0.9] sm:text-6xl">
-          Rules a room <span className="text-volt">can&apos;t fudge.</span>
+          Rules <span className="text-volt">nobody can bend.</span>
         </h2>
-        <p className="mt-4 max-w-xl text-mute">Every number is enforced by the program or published for anyone to check.</p>
+        <p className="mt-4 max-w-xl text-mute">Each one is enforced on-chain or published so anyone can check it.</p>
       </Reveal>
       <div className="mt-12 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line lg:grid-cols-4">
         {NUMBERS.map((number, index) => (
@@ -310,7 +310,7 @@ export function LiveStrip({ round }: { round: RoundView | null }) {
   const sports = new Set(games.map((game) => game.sport)).size;
   const pot = openPotUsd(round);
   const stats: { label: string; value: number; format: (n: number) => string }[] = [
-    { label: "traded on tonight's games, last 24h", value: traded, format: (n) => compactMoney(n) },
+    { label: "bet on tonight's games on Polymarket today", value: traded, format: (n) => compactMoney(n) },
     { label: games.length === 1 ? "game on the slate" : "games on the slate", value: games.length, format: (n) => String(Math.round(n)) },
     { label: sports === 1 ? "sport" : "sports", value: sports, format: (n) => String(Math.round(n)) },
     { label: "on the line tonight", value: pot, format: (n) => money(n, { cents: false }) },
@@ -352,15 +352,15 @@ export function EdgeSection({ round }: { round: RoundView | null }) {
           <span className="block text-volt">Room finds the miss.</span>
         </h2>
         <p className="mt-5 max-w-md leading-relaxed text-mute">
-          Every line is Polymarket&apos;s live price, and picking here doesn&apos;t move it. Backing the favorite just buys a fair price. The room
-          earns its keep where it sees something the market doesn&apos;t, like a slide that went too far, or an underdog that&apos;s better than its odds.
+          The odds come straight from Polymarket, and your picks don&apos;t move them. Betting the favorite only gets you a fair price. The room
+          wins when it spots what the market missed: a team written off too fast, or an underdog with a real shot.
         </p>
         <ul className="mt-6 space-y-2 text-sm">
           <li className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-ice" /> <span className="text-ink">Market</span> <span className="text-mute">what Polymarket gives each side</span>
+            <span className="h-2 w-2 rounded-full bg-ice" /> <span className="text-ink">Market</span> <span className="text-mute">each team&apos;s chance on Polymarket</span>
           </li>
           <li className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-flare" /> <span className="text-ink">Room</span> <span className="text-mute">where the holders put their points</span>
+            <span className="h-2 w-2 rounded-full bg-flare" /> <span className="text-ink">Room</span> <span className="text-mute">where holders put their points</span>
           </li>
         </ul>
       </Reveal>

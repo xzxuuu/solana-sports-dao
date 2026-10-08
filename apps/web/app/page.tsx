@@ -42,7 +42,7 @@ export default function LandingPage() {
               ))}
             </h1>
             <p className="mt-8 max-w-md animate-rise text-lg leading-relaxed text-mute [animation-delay:500ms]">
-              Holders spread 100 points across tonight&apos;s games. The calls the whole room agrees on get bet with the token&apos;s fees.
+              Hold $LOCKR, split 100 points across tonight&apos;s games, and the room&apos;s strongest picks get bet with the token&apos;s trading fees. Every win pays every holder.
             </p>
             <div className="mt-10 flex animate-rise flex-wrap items-center gap-6 [animation-delay:640ms]">
               <Link href="/board" className="btn-volt sheen px-7 py-4 text-xl">
@@ -65,7 +65,7 @@ export default function LandingPage() {
                   <SlateBoard round={round} />
                 ) : (
                   <div className="grid aspect-[4/3] place-items-center rounded-2xl border border-line bg-surface/90">
-                    <p className="text-xs font-medium text-mute">{loaded ? "Tonight's slate is being drawn" : "Loading tonight"}</p>
+                    <p className="text-xs font-medium text-mute">{loaded ? "Tonight's games are on their way" : "Loading tonight's games"}</p>
                   </div>
                 )}
               </Tilt>
@@ -82,11 +82,11 @@ export default function LandingPage() {
 
       <section className="py-20">
         <Reveal>
-          <p className="eyebrow">Try the rule</p>
+          <p className="eyebrow">Try it</p>
           <h2 className="mt-3 max-w-3xl font-display text-5xl font-black uppercase leading-[0.9] sm:text-6xl">
-            Drag the crowd. <span className="text-mute">Watch the ticket.</span>
+            Move the picks. <span className="text-mute">See the bet.</span>
           </h2>
-          <p className="mt-4 max-w-xl text-mute">This is the same code that builds the real bet every night.</p>
+          <p className="mt-4 max-w-xl text-mute">This runs the same rule that builds the real bet every night.</p>
         </Reveal>
         <Reveal delay={120} className="mt-10">
           <RuleDemo />

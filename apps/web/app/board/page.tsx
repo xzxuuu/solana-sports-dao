@@ -148,14 +148,14 @@ export default function BoardPage() {
       .sort((a, b) => b.value - a.value)
       .map(({ side, value }) => `${String(value).padStart(3)}  ${side.team} over ${side.opponent}`);
     const url = `${window.location.origin}/board`;
-    const text = [`My ${BRAND.name} card, round #${round.roundId}:`, ...lines, "", "Call the slate:"].join("\n");
+    const text = [`My ${BRAND.name} picks for day ${round.roundId}:`, ...lines, "", "Make yours:"].join("\n");
     try {
       if (navigator.share) {
-        await navigator.share({ title: `My ${BRAND.name} card`, text, url });
+        await navigator.share({ title: `My ${BRAND.name} picks`, text, url });
         return;
       }
       await navigator.clipboard.writeText(`${text} ${url}`);
-      setToast({ kind: "ok", text: "Card copied. Paste it anywhere." });
+      setToast({ kind: "ok", text: "Picks copied. Paste them anywhere." });
     } catch (err) {
       // Closing the share sheet isn't an error worth showing.
       if (err instanceof Error && err.name === "AbortError") return;
@@ -182,7 +182,7 @@ export default function BoardPage() {
       setSaved(mine);
       const rect = origin?.getBoundingClientRect();
       burst(rect ? rect.left + rect.width / 2 : undefined, rect ? rect.top : undefined);
-      setToast({ kind: "ok", text: hasSaved ? "Picks updated. The ticket moved with you." : "You're in. Watch the group ticket take shape." });
+      setToast({ kind: "ok", text: hasSaved ? "Picks updated." : "You're in. Watch the room's bet take shape." });
     } catch (err) {
       setToast({ kind: "error", text: err instanceof Error ? err.message : "Couldn't save your picks." });
     } finally {
@@ -252,18 +252,18 @@ export default function BoardPage() {
       {!loaded ? (
         <BoardSkeleton />
       ) : error ? (
-        <Empty icon="shield" title="The scoreboard is dark" body={error} />
+        <Empty icon="shield" title="Couldn't load the games" body={error} />
       ) : !round ? (
-        <Empty icon="clock" title="Tomorrow's slate is warming up" body="A new form opens as soon as Polymarket lists the next games. Check back in a minute." />
+        <Empty icon="clock" title="The next games are on their way" body="New picks open as soon as Polymarket lists the next games. Check back in a minute." />
       ) : games.length === 0 ? (
-        <Empty icon="clock" title="No games listed yet" body="This slate covers games that start in the 24 hours after picks lock. They get added here as Polymarket lists them." />
+        <Empty icon="clock" title="No games yet" body="Games starting in the 24 hours after picks lock show up here as Polymarket lists them." />
       ) : (
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
           <div className="space-y-8">
             <section>
               <div className="mb-4 flex items-baseline justify-between gap-3">
-                <h2 className="font-display text-xl font-black uppercase tracking-wide text-mute">Busiest first</h2>
-                <p className="text-xs text-mute">Ranked by dollars traded on Polymarket in the last 24 hours</p>
+                <h2 className="font-display text-xl font-black uppercase tracking-wide text-mute">Most bet first</h2>
+                <p className="text-xs text-mute">Ranked by money bet on Polymarket in the last day</p>
               </div>
               {sports.length > 1 ? (
                 <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by sport">
@@ -336,7 +336,7 @@ function Masthead({ round, name }: { round: RoundView | null; name: string }) {
   const { ms, parts } = useCountdown(round?.endTs ?? null);
   return (
     <PageHeader
-      title="Tonight's slate"
+      title="Tonight's games"
       figures={
         <>
           <Figure label="Locks in" value={round ? (ms > 0 ? parts.join(":") : "Locked") : "—"} tone={round !== null && ms > 0 && ms < 3_600_000 ? "flare" : undefined} />
@@ -345,7 +345,7 @@ function Masthead({ round, name }: { round: RoundView | null; name: string }) {
         </>
       }
     >
-      {round ? `Round ${round.roundId}` : "Loading"}
+      {round ? `Day ${round.roundId}` : "Loading"}
       {name ? (
         <>
           {" "}
@@ -360,8 +360,8 @@ function Masthead({ round, name }: { round: RoundView | null; name: string }) {
         how the bet is built
       </Link>
       <span className="mt-2 block text-sm">
-        Lines are Polymarket&apos;s live prices. Picking here doesn&apos;t move them; the room only buys just before each game. The edge is
-        where the <span className="text-flare">room</span> and the <span className="text-ice">market</span> disagree.
+        Odds are live from Polymarket, and your picks don&apos;t move them. The room&apos;s bets go in just before each game starts. Watch for
+        games where the <span className="text-flare">room</span> and the <span className="text-ice">market</span> disagree.
       </span>
     </PageHeader>
   );
@@ -449,7 +449,7 @@ function PointsPanel({
             </button>
           ) : saved ? (
             <button type="button" onClick={onShare} className="text-[13px] font-medium text-volt hover:text-ink">
-              Share card
+              Share picks
             </button>
           ) : null}
           <button type="button" onClick={onClear} disabled={picks.length === 0} className="text-[13px] font-medium text-mute hover:text-loss disabled:opacity-30">
@@ -484,7 +484,7 @@ function MobileBar({
           <span className={`numeral text-lg ${remaining === 0 ? "text-volt" : ""}`}>{remaining === 0 ? "✓" : remaining}</span>
         </PointsRing>
         <div className="min-w-0 flex-1 leading-tight">
-          <p className="font-display text-lg font-black uppercase">{remaining === 0 ? "Card is full" : `${remaining} left`}</p>
+          <p className="font-display text-lg font-black uppercase">{remaining === 0 ? "All 100 points used" : `${remaining} left`}</p>
           <p className="text-xs tabular-nums text-mute">{picks} {picks === 1 ? "pick" : "picks"}</p>
         </div>
         <button

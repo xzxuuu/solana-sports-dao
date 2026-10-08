@@ -123,8 +123,8 @@ export function GameCard({
           </div>
           <p className="w-full text-center text-xs leading-relaxed text-mute sm:basis-full sm:text-left">
             {chosen.price >= 0.5
-              ? `${chosen.team} are favored: the market gives them ${chance(chosen.price)}. A win pays ${multiplier(chosen.price)}, so a lot of points here earns a little.`
-              : `${chosen.team} are the underdog at ${chance(chosen.price)}. A win pays ${multiplier(chosen.price)}, but the market expects them to lose ${chance(1 - chosen.price)} of the time. Back them if you think it's wrong.`}
+              ? `${chosen.team} are favored at ${chance(chosen.price)}, so a win only pays ${multiplier(chosen.price)}.`
+              : `${chosen.team} are the underdog at ${chance(chosen.price)}. A win pays ${multiplier(chosen.price)}, but they usually lose. Back them if you think the market's wrong.`}
           </p>
         </div>
       ) : null}
@@ -222,8 +222,8 @@ function Lines({ home, away, crowd, pickers }: { home: ProposalView; away: Propo
       <Bar label="Room" left={room} tone="flare" />
       {room !== null && pickers >= MIN_PICKERS_FOR_CALLOUT && Math.abs(gap) >= 10 ? (
         <p className="pt-1 text-xs text-mute">
-          The room is <b className="text-flare">{Math.abs(gap)} points</b> higher on {backs.team} than the market
-          {backs.price < 0.5 ? ", an underdog call." : "."}
+          The room likes {backs.team} <b className="text-flare">{Math.abs(gap)} points</b> more than the market does
+          {backs.price < 0.5 ? ", an underdog pick." : "."}
         </p>
       ) : null}
     </div>

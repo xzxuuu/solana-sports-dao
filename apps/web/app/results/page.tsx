@@ -78,7 +78,7 @@ export default function ResultsPage() {
           ) : null
         }
       >
-        Every day the crowd bet, every line it backed, and who&apos;s calling it best.
+        Every day the room bet, how each bet did, and who&apos;s picking best.
       </PageHeader>
 
       {error ? <p className="panel mt-8 p-5 text-loss">{error}</p> : null}
@@ -103,8 +103,8 @@ export default function ResultsPage() {
             [0, 1].map((key) => <div key={key} className="panel h-72 animate-pulse" />)
           ) : listed && listed.length === 0 ? (
             <div className="panel flex flex-col items-center px-6 py-16 text-center">
-              <h2 className="font-display text-4xl font-black uppercase">No slate yet</h2>
-              <p className="mt-2 max-w-md text-mute">The first slate is being drawn. Once it&apos;s up, every day shows here from the moment it opens.</p>
+              <h2 className="font-display text-4xl font-black uppercase">No games yet</h2>
+              <p className="mt-2 max-w-md text-mute">Today&apos;s games are being picked. Check back in a minute.</p>
               <Link href="/board" className="btn-volt mt-6">
                 Make picks <Icon name="arrow" className="h-4 w-4" />
               </Link>

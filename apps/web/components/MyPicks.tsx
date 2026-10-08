@@ -14,7 +14,7 @@ export function MyPicks({ rounds }: { rounds: MyRound[] }) {
       <section className="panel flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
           <p className="font-display text-2xl font-black uppercase leading-none">No picks yet</p>
-          <p className="mt-1 text-sm text-mute">Fill out today&apos;s card and it shows up here, then gets graded as the games finish.</p>
+          <p className="mt-1 text-sm text-mute">Make today&apos;s picks and they show up here, then get scored as the games finish.</p>
         </div>
         <Link href="/board" className="btn-volt">
           Make picks <Icon name="arrow" className="h-4 w-4" />
@@ -102,5 +102,5 @@ function LocksIn({ endTs }: { endTs: string }) {
 function StatusChip({ round }: { round: MyRound }) {
   const done = round.picks.every((pick) => pick.result !== null);
   if (round.status === "cancelled") return <span className="chip">No bet that day</span>;
-  return done ? <span className="chip">Final</span> : <span className="chip border-ice/50 text-ice">Locked · games on</span>;
+  return done ? <span className="chip">Final</span> : <span className="chip border-ice/50 text-ice">Locked · games in progress</span>;
 }

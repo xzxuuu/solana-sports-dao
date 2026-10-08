@@ -69,7 +69,7 @@ export default function WinningsPage() {
               <Metric label="Hit rate">{graded.length > 0 ? `${Math.round((hits / graded.length) * 100)}%` : "—"}</Metric>
             </div>
             <p className="relative mt-4 text-xs text-mute">
-              Scored at closing odds.{" "}
+              Scored at the odds when picks lock.{" "}
               <Link href="/docs#payouts" className="underline decoration-line underline-offset-4 hover:text-ink">
                 How scoring works
               </Link>

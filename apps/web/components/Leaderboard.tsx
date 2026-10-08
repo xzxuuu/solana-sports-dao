@@ -16,7 +16,7 @@ export function Leaderboard({ rows, you }: { rows: LeaderRow[]; you: LeaderRow |
           <p className="eyebrow flex items-center gap-1.5 text-gold">
             <Icon name="trophy" className="h-3.5 w-3.5" /> Top pickers
           </p>
-          <p className="mt-1 text-xs text-mute">Scored at closing odds</p>
+          <p className="mt-1 text-xs text-mute">Scored at the odds when picks lock</p>
         </div>
       </div>
       {rows.length === 0 ? (

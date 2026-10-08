@@ -44,10 +44,10 @@ export default function DocsPage() {
           <Section id="short" title="The short version">
             <ol className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2">
               {[
-                [`Hold ${BRAND.ticker}`, "Holding the token is your seat at the table and your share of every win."],
-                ["Call the slate", `Each day you get 100 points to spread across up to ${MAX_GAMES} games. Signing your card is free.`],
-                ["The locks get bet", `The crowd's ${MAX_FILLED_LINES} surest calls take that day's trading fees as a stake on Polymarket.`],
-                ["Collect on wins", "Winnings come back as USDC. 90% goes to every holder, pickers included. 10% goes back into the pot."],
+                [`Hold ${BRAND.ticker}`, "The token is your vote on what gets bet and your share of every win."],
+                ["Make your picks", `Each day you get 100 points to split across up to ${MAX_GAMES} games. Saving your picks is free.`],
+                ["Top picks get bet", `The room's top ${MAX_FILLED_LINES} teams get bet on Polymarket with that day's trading fees.`],
+                ["Collect on wins", "Wins pay out in USDC. 90% goes to every holder, pickers or not. 10% goes into the next day's bet."],
               ].map(([title, body], index) => (
                 <li key={title} className="bg-surface p-6">
                   <p className="numeral text-base text-volt">0{index + 1}</p>
@@ -61,26 +61,26 @@ export default function DocsPage() {
           <Section id="day" title="A day, start to finish">
             <Timeline
               steps={[
-                ["16:00 UTC", "The form opens", "The first balance check runs and the slate is drawn: the busiest games starting in the 24 hours after the next close."],
-                ["All day", "You pick", "Fill in your card and change it as often as you like. Each new signature replaces the last. Balances get checked at random."],
-                ["16:00 UTC next day", "The form locks", `The book is built from everyone's cards and the stake goes to Polymarket. Nothing on the slate has started yet.`],
-                [`${ORDER_LEAD_MINUTES} min before each game`, "Each line is bought", "At the price then, so injury and lineup news is already priced in. A line the market turned on since the lock sits out."],
-                ["Game time", "The games play", "Your card and the group ticket update live as results come in."],
-                ["Resolved", "Claims open", "Once every line settles, holders' 90% of the winnings returns as USDC, claimable from the Winnings page. The other 10% rides on the next day."],
+                ["16:00 UTC", "Picks open", "The day's games go up: the most-bet games starting in the 24 hours after picks lock."],
+                ["All day", "You pick", "Make your picks and change them as often as you like. Your latest picks are the ones that count."],
+                ["16:00 UTC next day", "Picks lock", "Everyone's picks are added up and the room's bet is set. None of the games have started yet."],
+                [`${ORDER_LEAD_MINUTES} min before each game`, "Each bet goes in", "At the odds right then, so late injury and lineup news is already priced in. If the odds turned against a team since the lock, that bet is skipped."],
+                ["Game time", "The games play", "Your picks and the room's bet update as results come in."],
+                ["After the games", "Collect", "Once every bet is settled, holders' 90% of the winnings is ready to collect on the Winnings page. The other 10% goes into the next day's bet."],
               ]}
             />
           </Section>
 
           <Section id="rule" title="The rule">
             <p>
-              At the lock, every card is averaged into a crowd percentage per side, each weighted by its holder&apos;s snapshot balance. Then, in this order:
+              When picks lock, everyone&apos;s points are added up, with each holder&apos;s points counting in proportion to how much {BRAND.ticker} they hold. Then:
             </p>
             <ol className="my-6 space-y-3">
               {[
-                "In each game, only the side the crowd leans to counts. A dead-even game is skipped.",
-                `Anything under ${CONVICTION_FLOOR}% of the crowd's points is dropped.`,
-                `The ${MAX_FILLED_LINES} strongest sides that are left get a ticket.`,
-                "The day's stake is split across them in proportion to the crowd's numbers.",
+                "In each game, only the team the room favors counts. If the room is split exactly evenly, the game is skipped.",
+                `Any team with less than ${CONVICTION_FLOOR}% of the room's points is dropped.`,
+                `The room's top ${MAX_FILLED_LINES} teams that are left get bet.`,
+                "The day's pot is split between them, with more on the teams the room is surest of.",
               ].map((line, index) => (
                 <li key={line} className="flex gap-4">
                   <span className="numeral text-2xl leading-none text-volt">{index + 1}</span>
@@ -88,7 +88,7 @@ export default function DocsPage() {
                 </li>
               ))}
             </ol>
-            <p>The same rule runs on the board, in the keeper, and inside the Solana program, so the bet can&apos;t drift from the cards. Try it:</p>
+            <p>The board, our server, and the Solana program all run this exact rule, so the real bet always matches the picks. Try it:</p>
             <div className="mt-8 not-prose">
               <RuleDemo />
             </div>
@@ -96,47 +96,47 @@ export default function DocsPage() {
 
           <Section id="odds" title="Odds and late news">
             <p>
-              The form locks once a day, but the games run for the 24 hours after it. A star can get hurt, or a lineup can change, after the room
-              has already made its call. So nothing is bought at the lock. The day&apos;s stake is set aside, and each line is bought on its own,
-              about {ORDER_LEAD_MINUTES} minutes before its game starts, at the price then.
+              Picks lock once a day, but the games run for the next 24 hours. A star can get hurt or a lineup can change after the room has
+              already decided. So nothing is bought when picks lock. Each bet goes in on its own, about {ORDER_LEAD_MINUTES} minutes before its
+              game starts, at the odds right then.
             </p>
             <ul className="my-6 space-y-3">
               <Guarantee>
-                If a line&apos;s price fell more than {Math.round(MAX_PRICE_DROP * 100)}¢ since the lock (or {Math.round(MAX_PRICE_DROP_SHARE * 100)}% of its
-                price, for longshots), the market knows something the room didn&apos;t. That line sits out and its stake comes back.
+                If a team&apos;s odds dropped more than {Math.round(MAX_PRICE_DROP * 100)} points since the lock (or {Math.round(MAX_PRICE_DROP_SHARE * 100)}%
+                for big underdogs), the market likely knows something the room didn&apos;t. That bet is skipped and its money goes back to the
+                treasury.
               </Guarantee>
-              <Guarantee>Every order is fill-or-kill with a cap {Math.round(MAX_SLIPPAGE * 100)}¢ over the current price, so a thin order book can&apos;t fill it badly.</Guarantee>
-              <Guarantee>A line that can&apos;t be bought before its game starts sits out too. Nothing is ever bet on a game in progress.</Guarantee>
+              <Guarantee>Every bet has a price limit {Math.round(MAX_SLIPPAGE * 100)} cents above the current odds. If it can&apos;t fill at that price, it doesn&apos;t fill at all.</Guarantee>
+              <Guarantee>A bet that can&apos;t go in before its game starts is skipped too. Nothing is ever bet on a game in progress.</Guarantee>
             </ul>
             <p>
-              Before the lock, you&apos;re the safety net: change your card as often as you like, and the newest signature is the one that counts.
-              Cards are scored at the lock price, so moving your points after news is the right call, not a penalty.
+              Before the lock, you can react to news yourself: change your picks as often as you like, and only your latest ones count. Picks are
+              scored at the odds when picks lock, so switching after bad news never hurts you.
             </p>
           </Section>
 
           <Section id="weight" title="Your weight">
             <p>
-              Your card, and your share of that day&apos;s payout, count in proportion to your {BRAND.ticker}. Not a single snapshot, though:
-              balances are checked when the form opens, at {RANDOM_SAMPLES} unannounced moments through the day, and at the close. Your weight is
-              the <em>lowest</em> balance you showed at any of them.
+              Your picks, and your share of that day&apos;s winnings, count in proportion to how much {BRAND.ticker} you hold. But it&apos;s not a
+              single snapshot: your balance is checked when picks open, at {RANDOM_SAMPLES} random times during the day, and when picks lock. Your
+              weight is the <em>lowest</em> balance you had at any of those checks.
             </p>
             <p>
-              That makes the day impossible to game. Buy right before a check and sell right after, and every other check sees the dip. Buy after
-              the form opens and you count from tomorrow. Sell before the close and your share drops to what you kept. The only way to count is to
-              hold all day.
+              That makes it impossible to game. Buy right before a check and sell right after, and the other checks catch the dip. Buy after picks
+              open and you count from tomorrow. Sell before the lock and you only count for what you kept. The only way to count is to hold all day.
             </p>
             <p>
-              The check times come from a secret seed. Its fingerprint is published the moment the form opens and the seed itself after the close,
-              so anyone can confirm the times were fixed in advance, not picked to catch someone. Moving tokens between your own wallets mid-day
-              counts as a dip for the wallet they left.
+              The check times are set in advance from a secret code. A fingerprint of that code is published when picks open, and the code itself
+              after they lock, so anyone can confirm the times weren&apos;t chosen to catch someone. Moving tokens between your own wallets during the
+              day counts as a dip for the wallet they left.
             </p>
             <p>
-              Weight is linear on purpose. Square roots or caps sound fairer, but anyone can split a bag across ten wallets to game them. Linear
-              weight is the only kind that wallet-splitting can&apos;t beat.
+              Every token counts the same, on purpose. Systems that give small holders extra weight are easy to game by splitting one bag across
+              many wallets. Straight per-token weight can&apos;t be gamed that way.
             </p>
             <p>
-              Picking costs nothing. You sign your card with your wallet: it&apos;s a signature, not a transaction, so there&apos;s no fee and no SOL
-              needed. Every signed card is published after the close so anyone can re-add the tally and check it against what the program bet.
+              Picking is free. You approve your picks in your wallet, which is a signature, not a transaction, so there&apos;s no fee and you don&apos;t
+              need any SOL. Every day&apos;s picks are published after the lock so anyone can add them up and check them against what was bet.
             </p>
           </Section>
 
@@ -155,29 +155,28 @@ export default function DocsPage() {
                 <p className="numeral text-6xl leading-none text-volt">90%</p>
                 <p className="mt-3 font-display text-2xl font-black uppercase leading-none">Every holder</p>
                 <p className="mt-2 text-sm leading-relaxed text-mute">
-                  Split by each wallet&apos;s weight for the day, whether or not it picked. Pickers are holders, so they&apos;re paid the same way.
-                  Forget a day and you still collect.
+                  Split by how much each wallet held that day, whether or not it made picks. Forget a day and you still get paid.
                 </p>
               </div>
               <div className="bg-surface p-6">
                 <p className="numeral text-6xl leading-none text-ice">10%</p>
                 <p className="mt-3 font-display text-2xl font-black uppercase leading-none">Back in the pot</p>
-                <p className="mt-2 text-sm leading-relaxed text-mute">Stays in the treasury and rides on the next day&apos;s bet, on top of that day&apos;s fees.</p>
+                <p className="mt-2 text-sm leading-relaxed text-mute">Stays in the treasury and goes into the next day&apos;s bet, on top of that day&apos;s fees.</p>
               </div>
             </div>
             <p className="mt-6">
-              The split applies to what winning lines pay back. Money that comes back without a win, from a pushed game or a line that sat out
-              because its price moved, all goes back to the treasury for the next day. A losing day pays nothing and costs holders nothing: only that
-              day&apos;s fees were at stake.
+              The split only applies to winnings. Money that comes back without a win, from a tied game or a bet that was skipped, all goes back to
+              the treasury for the next day. A losing day pays nothing and costs holders nothing: only that day&apos;s fees were at stake.
             </p>
             <p>
-              Picking pays in influence and standing, not a separate cut: your card shapes what the room bets, and every card is scored on the
-              leaderboard at the lock price. Winnings are paid in USDC on Solana. Claims never expire and stack across days.
+              Picking doesn&apos;t earn a separate cut. What it gets you is a say in what the room bets and a spot on the leaderboard. Winnings are paid
+              in USDC on Solana, and they never expire, so you can collect several days at once.
             </p>
           </Section>
+
           <Section id="risks" title="Risks">
             <ul className="space-y-3">
-              <Risk title="You can lose">Betting loses some days, and some weeks. Polymarket prices are sharp, and the crowd has to beat them to come out ahead.</Risk>
+              <Risk title="You can lose">Betting loses some days, and some weeks. Polymarket&apos;s odds are sharp, and the room has to beat them to come out ahead.</Risk>
               <Risk title="Fees aren't guaranteed">The pot is a slice of trading fees. If nobody trades the token, there&apos;s nothing to bet.</Risk>
               <Risk title="Unaudited code">The Solana program and the keeper haven&apos;t been audited. Bugs can lose funds.</Risk>
               <Risk title="One trusted hop">While bets are live, funds sit in a wallet the operator controls. Bridges and Polymarket can pause, fail, or change their fees.</Risk>
@@ -212,61 +211,58 @@ export default function DocsPage() {
 }
 
 const FAQ: [string, React.ReactNode][] = [
-  ["Do I have to pick every day?", <p key="a">No. Holding is enough to collect your full share of every win. Picking gives you a say in what gets bet and a place on the leaderboard.</p>],
+  ["Do I have to pick every day?", <p key="a">No. Just holding gets you your full share of every win. Picking gives you a say in what gets bet and a spot on the leaderboard.</p>],
   [
     "Can I pick any game I want?",
     <p key="a">
-      Any game on the day&apos;s slate, and that&apos;s the point. The crowd only has an opinion when people overlap, so everyone picks from the
-      same slate of up to {MAX_GAMES} games, drawn from every sport on Polymarket: NFL, NBA, MLB, NHL, soccer, college, esports, and more. Put
-      all 100 points on the one game you know best, or spread them. If everyone picked their own games, nothing would ever clear the{" "}
-      {CONVICTION_FLOOR}% bar.
+      Any game on the day&apos;s board. Everyone picks from the same {MAX_GAMES} games, drawn from every sport on Polymarket: NFL, NBA, MLB, NHL,
+      soccer, college, esports, and more. Put all 100 points on the one game you know best, or spread them out. Picking from the same games is
+      what lets the room agree; if everyone picked different games, no team would ever reach {CONVICTION_FLOOR}%.
     </p>,
   ],
   [
     "How are the games chosen?",
     <p key="a">
-      By money. Every game on Polymarket starting in the 24 hours after the lock is ranked by what&apos;s been traded on it in the last day, and
-      the {MAX_GAMES} busiest make the slate, at most 4 from any one sport. A game also needs at least $5,000 traded that day, plenty of
-      order-book depth, and a spread of a few cents, so the price means something and the group&apos;s bet fills fairly. Games listed later can
-      fill empty slots, but a game never leaves the slate once it&apos;s on it. The board lists them busiest first, and you can filter by sport.
+      By money. Every game on Polymarket starting in the 24 hours after the lock is ranked by how much was bet on it in the last day, and the{" "}
+      {MAX_GAMES} most-bet games make the board, with no more than 4 from any one sport. A game also needs at least $5,000 bet that day and
+      enough buyers and sellers that the room&apos;s bet gets a fair price. Games can be added during the day, but a game never comes off the
+      board once it&apos;s on. You can filter the board by sport.
     </p>,
   ],
   [
-    "Can I buy before the snapshot and sell right after?",
+    "Can I buy right before a check and sell right after?",
     <p key="a">
-      There&apos;s no single snapshot to time. Your weight is your lowest balance across {RANDOM_SAMPLES + 2} checks, most of them at
-      unannounced times, so a quick in-and-out shows up as a zero. See <a href="#weight" className="text-ink underline decoration-line underline-offset-4">your weight</a>.
+      It won&apos;t work. Your weight is your lowest balance across {RANDOM_SAMPLES + 2} checks, most of them at random times, so a quick
+      in-and-out counts as zero. See <a href="#weight" className="text-ink underline decoration-line underline-offset-4">your weight</a>.
     </p>,
   ],
   [
     "Can I change my picks?",
-    <p key="a">
-      Any time until the form locks. Sign a new card and it replaces the old one; only your latest counts. After the lock the cards are final and get
-      published.
-    </p>,
+    <p key="a">Any time until picks lock. Only your latest picks count. After the lock, everyone&apos;s picks are final and published.</p>,
   ],
   [
     "What if a star gets hurt after the lock?",
     <p key="a">
-      Lines aren&apos;t bought at the lock. Each one is bought about {ORDER_LEAD_MINUTES} minutes before its game, at the price then, and if the
-      market has turned on it since the lock it sits out and its stake comes back. See{" "}
+      Bets don&apos;t go in when picks lock. Each one goes in about {ORDER_LEAD_MINUTES} minutes before its game, at the odds then. If the odds
+      turned against that team since the lock, the bet is skipped. See{" "}
       <a href="#odds" className="text-ink underline decoration-line underline-offset-4">odds and late news</a>.
     </p>,
   ],
-  ["Why only three bets a day?", <p key="a">Concentration. Three lines the crowd really believes in beat ten it half-believes in, and every extra line adds trading costs.</p>],
-  ["Why not just bet myself?", <p key="a">You can, with your own money. Here the stake is the token&apos;s fees, a bad day never touches your wallet, and you get paid when the crowd is right even if you skipped that day.</p>],
+  ["Why only three bets a day?", <p key="a">Focus. Three teams the room really believes in beat ten it&apos;s lukewarm on, and every extra bet adds trading costs.</p>],
+  ["Why not just bet myself?", <p key="a">You can, with your own money. Here the bet comes from the token&apos;s fees, a bad day never touches your wallet, and you get paid when the room is right even if you skipped that day.</p>],
   [
-    "Is the crowd actually smart?",
+    "Is the room actually smart?",
     <>
-      <p key="a">Sometimes. Averages of many independent guesses tend to beat most individuals, and the {CONVICTION_FLOOR}% bar throws out lone hunches. But Polymarket is itself a crowd, and a sharp one.</p>
-      <p key="b">That&apos;s why the whole record is public: every card, every line, and every result is graded from real outcomes on the Results page. Judge it there.</p>
+      <p key="a">Sometimes. The average of many people&apos;s picks tends to beat most individuals, and the {CONVICTION_FLOOR}% cutoff filters out lone hunches. But Polymarket&apos;s odds are sharp too.</p>
+      <p key="b">That&apos;s why the whole record is public: every pick, every bet, and every result is on the Results page. Judge it there.</p>
     </>,
   ],
-  ["What if a game is postponed or ends in a tie?", <p key="a">Each line follows Polymarket&apos;s resolution. A push returns that line&apos;s stake; a game that never resolves within a week is treated as a push.</p>],
-  ["Can a whale control the picks?", <p key="a">A big holder has a big vote, the same way they have a big share of the payouts. They can&apos;t make a side clear the bar alone unless they hold a big slice of the supply, and the crowd can always outvote them.</p>],
-  ["Which wallets work?", <p key="a">Phantom, Solflare, Backpack, and any other Solana wallet that supports the Wallet Standard. Signing a card is free.</p>],
-  ["When can I claim, and in what?", <p key="a">After every line from that day has settled, usually within a day of the last game. Winnings are USDC on Solana. Unclaimed winnings stay yours and stack.</p>],
+  ["What if a game is postponed or ends in a tie?", <p key="a">Bets follow Polymarket&apos;s result. A tie or cancelled game returns that bet&apos;s money to the treasury, and a game that hasn&apos;t resolved within a week is treated the same way.</p>],
+  ["Can a whale control the picks?", <p key="a">A big holder gets a big vote, just like they get a big share of the winnings. But one wallet can&apos;t push a team past the cutoff alone unless it holds a big slice of all tokens, and everyone else can always outvote it.</p>],
+  ["Which wallets work?", <p key="a">Phantom, Solflare, Backpack, and other Solana wallets. Saving your picks is free.</p>],
+  ["When can I collect, and in what?", <p key="a">Once every bet from that day is settled, usually within a day of the last game. Winnings are paid in USDC on Solana, and they never expire.</p>],
 ];
+
 
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
@@ -296,7 +292,7 @@ const FLOW: { chain: "Solana" | "Polygon"; title: string; body: string }[] = [
   { chain: "Solana", title: "Trading fees", body: `Every ${BRAND.ticker} trade on pump.fun pays a creator fee in SOL.` },
   { chain: "Solana", title: "Treasury", body: "The keeper sweeps fees into the program's treasury." },
   { chain: "Solana", title: "The lock", body: "At the close, the program sends the day's stake to Polymarket's deposit address." },
-  { chain: "Polygon", title: "Bets", body: "The bridge turns SOL into Polymarket dollars, and each line is bought on the order book just before its game." },
+  { chain: "Polygon", title: "Bets", body: "The bridge turns SOL into Polymarket dollars, and each bet goes in just before its game." },
   { chain: "Polygon", title: "Results", body: "Winning shares are redeemed once the market resolves." },
   { chain: "Solana", title: "Claims", body: "Holders' 90% bridges back as USDC into the dividend vault, ready to claim. The treasury's 10% stays put for the next day's bet." },
 ];

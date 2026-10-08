@@ -48,9 +48,9 @@ export function RoundCard({ round }: { round: RoundView }) {
 
       <div className="p-5">
         {round.status === "open" ? (
-          <Ticket round={round} compact title="Group ticket so far" />
+          <Ticket round={round} compact title="The room's bet so far" />
         ) : round.bets.length > 0 ? (
-          <Ticket round={round} compact title="Group ticket" />
+          <Ticket round={round} compact title="The room's bet" />
         ) : (
           <p className="rounded-2xl border border-dashed border-line p-4 text-sm text-mute">
             Nothing cleared the 15% bar, so the pot stayed in the treasury.

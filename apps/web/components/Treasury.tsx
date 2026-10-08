@@ -45,7 +45,7 @@ export function TreasuryPanel({ treasury }: { treasury: TreasuryView | null }) {
 
       <Reveal className="panel mt-6 p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="font-display text-2xl font-black uppercase">Every day it bet</h3>
+          <h3 className="font-display text-2xl font-black uppercase">Every day&apos;s bet</h3>
           <Legend />
         </div>
         <DayChart days={treasury?.days ?? []} />
@@ -71,7 +71,7 @@ export function TreasuryPanel({ treasury }: { treasury: TreasuryView | null }) {
           <SportCard rows={treasury?.sports ?? []} />
         </Reveal>
       </div>
-      {graded === 0 ? <p className="mt-4 text-sm text-mute">The first results land once the first slate locks and its games finish.</p> : null}
+      {graded === 0 ? <p className="mt-4 text-sm text-mute">The first results show up once the first day&apos;s games finish.</p> : null}
     </section>
   );
 }
@@ -128,8 +128,8 @@ function DayChart({ days }: { days: TreasuryDay[] }) {
           ))}
         </div>
         <div className="absolute inset-0 grid place-content-center text-center">
-          <p className="font-display text-2xl font-black uppercase text-mute">No days graded yet</p>
-          <p className="mt-1 text-xs text-mute">Each day shows up here once its games finish: what it bet, and what came back.</p>
+          <p className="font-display text-2xl font-black uppercase text-mute">No results yet</p>
+          <p className="mt-1 text-xs text-mute">Each day shows up here once its games finish.</p>
         </div>
       </div>
     );
@@ -299,7 +299,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 function SportCard({ rows }: { rows: TreasuryView["sports"] }) {
   const { ref, shown } = useInView<HTMLUListElement>({ threshold: 0.4 });
   if (rows.length === 0) {
-    return <p className="mt-5 text-sm text-mute">Each sport&apos;s return shows up here once its lines grade.</p>;
+    return <p className="mt-5 text-sm text-mute">Each sport&apos;s results show up here once its games finish.</p>;
   }
   const returns = rows.map((row) => {
     const staked = usdc(row.stakedUsdc);

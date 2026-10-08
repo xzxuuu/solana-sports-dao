@@ -25,7 +25,7 @@ type Line = {
 export function Ticket({
   round,
   proposals,
-  title = "The group ticket",
+  title = "The room's bet",
   compact = false,
 }: {
   round: RoundView;
@@ -76,13 +76,13 @@ export function Ticket({
             </p>
           </div>
           <div className="text-right">
-            <p className="eyebrow">Round</p>
+            <p className="eyebrow">Day</p>
             <p className="numeral text-3xl leading-none text-mute">#{round.roundId}</p>
           </div>
         </div>
 
         {lines.length === 0 ? (
-          <p className="relative mt-5 text-sm leading-relaxed text-mute">Nothing has cleared {CONVICTION_FLOOR}% yet.</p>
+          <p className="relative mt-5 text-sm leading-relaxed text-mute">No team has {CONVICTION_FLOOR}% of the room&apos;s points yet.</p>
         ) : (
           <ul className="relative mt-5 space-y-4">
             {lines.map((line, position) => (
@@ -95,7 +95,7 @@ export function Ticket({
                       <span className="ml-1.5 font-sans text-xs font-medium normal-case text-mute">over {line.proposal.opponent}</span>
                     </p>
                     <p className="mt-1 text-xs tabular-nums text-mute">
-                      crowd <span className="text-flare">{line.crowd.toFixed(0)}%</span> · {Math.round(line.share * 100)}% of the money
+                      room <span className="text-flare">{line.crowd.toFixed(0)}%</span> · {Math.round(line.share * 100)}% of the pot
                     </p>
                   </div>
                   {line.status !== "preview" && line.status !== "pending" ? <Stamp status={line.status} /> : null}
@@ -129,7 +129,7 @@ export function Ticket({
 
         {!compact && near.length > 0 ? (
           <div className="relative mt-5 rounded-2xl border border-dashed border-line p-3">
-            <p className="eyebrow mb-2">On the bubble</p>
+            <p className="eyebrow mb-2">Just missed</p>
             <ul className="space-y-1.5 text-sm">
               {near.map((proposal) => (
                 <li key={proposal.index} className="flex justify-between gap-2 text-mute">
@@ -148,7 +148,7 @@ export function Ticket({
           <p className="numeral text-2xl">{potUsd > 0 ? money(potUsd, { cents: false }) : `${sol(round.dailyFeeLamports).toFixed(2)} SOL`}</p>
         </div>
         <div className="text-right">
-          <p className="eyebrow">{settled ? "Paid back" : "If every line hits"}</p>
+          <p className="eyebrow">{settled ? "Paid back" : "If every bet wins"}</p>
           <p className={`numeral text-2xl ${settled ? (paid >= potUsd ? "text-volt" : "text-loss") : "text-volt"}`}>{money(settled ? paid : maxWin, { cents: false })}</p>
         </div>
       </div>
@@ -158,8 +158,8 @@ export function Ticket({
 
 function bubbleReason(proposal: ProposalView, all: ProposalView[], filled: number): string {
   const rival = all.find((item) => item.game === proposal.game && item.index !== proposal.index);
-  if (rival && rival.crowd > proposal.crowd) return "crowd took the other side";
-  if (rival && rival.crowd === proposal.crowd) return "dead even, skipped";
+  if (rival && rival.crowd > proposal.crowd) return "room picked the other side";
+  if (rival && rival.crowd === proposal.crowd) return "room split evenly";
   if (proposal.crowd < CONVICTION_FLOOR) return `${proposal.crowd.toFixed(0)}% · needs ${CONVICTION_FLOOR}%`;
   if (filled >= MAX_FILLED_LINES) return `${proposal.crowd.toFixed(0)}% · top ${MAX_FILLED_LINES} only`;
   return `${proposal.crowd.toFixed(0)}%`;
