@@ -82,3 +82,11 @@ export function priceMove(now: number, then: number): string {
 export function openPotUsd(round: { dailyFeeLamports: string; solUsd: number; carryUsdc: string }): number {
   return sol(round.dailyFeeLamports) * round.solUsd + usdc(round.carryUsdc);
 }
+
+/** Short dollar amounts for volume: $940, $72k, $1.3M. */
+export function compactMoney(dollars: number): string {
+  if (dollars >= 1_000_000) return `$${(dollars / 1_000_000).toFixed(1)}M`;
+  if (dollars >= 10_000) return `$${Math.round(dollars / 1000)}k`;
+  if (dollars >= 1000) return `$${(dollars / 1000).toFixed(1)}k`;
+  return `$${Math.round(dollars)}`;
+}

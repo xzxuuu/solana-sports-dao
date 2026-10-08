@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { GameView, ProposalView } from "@dao-bet/shared";
 import { readable } from "../lib/color";
-import { americanOdds, chance, conviction, kickoff, multiplier, priceMove } from "../lib/format";
+import { americanOdds, chance, compactMoney, conviction, kickoff, multiplier, priceMove } from "../lib/format";
 import { Icon } from "./Icon";
 import { LineChart } from "./LineChart";
 import { TeamBadge } from "./TeamBadge";
@@ -12,6 +12,7 @@ const STEP = 5;
 
 export function GameCard({
   game,
+  rank,
   roundId,
   lockTs,
   crowd,
@@ -24,6 +25,8 @@ export function GameCard({
   onPoints,
 }: {
   game: GameView;
+  /** Position on the board, busiest first. */
+  rank: number;
   roundId: number;
   /** When the form locks, marked on the line chart. */
   lockTs: string;
@@ -50,8 +53,12 @@ export function GameCard({
   return (
     <article className={`panel relative p-4 transition-colors sm:p-5 ${chosen ? "border-mute/50" : ""}`}>
       <div className="flex items-center justify-between gap-2 text-xs text-mute">
-        <span>
-          <span className="font-semibold text-ink/80">{game.leagueName}</span> · {kickoff(game.gameStart)}
+        <span className="flex flex-wrap items-center gap-x-2">
+          <span className="numeral text-sm text-ink/60">#{rank}</span>
+          <span>
+            <span className="font-semibold text-ink/80">{game.leagueName}</span> · {kickoff(game.gameStart)}
+          </span>
+          {game.volume > 0 ? <span className="tabular-nums">· {compactMoney(game.volume)} traded</span> : null}
         </span>
         <a href={game.polymarketUrl} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 hover:text-ice">
           Polymarket <Icon name="external" className="h-3 w-3" />

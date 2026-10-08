@@ -73,6 +73,8 @@ export default function BoardPage() {
   }, [toast]);
 
   const games = useMemo(() => (round ? groupGames(round.proposals) : []), [round]);
+  // Busiest games first: where the money is, the market price is sharpest and the bet fills cleanest.
+  const ranked = useMemo(() => [...games].sort((a, b) => b.volume - a.volume || a.gameStart.localeCompare(b.gameStart)), [games]);
   const projected = useMemo(() => (round ? projectCrowd(round, saved, mine, weight) : []), [round, saved, mine, weight]);
   const crowd = useMemo(() => new Map(projected.map((proposal) => [proposal.index, proposal.crowd])), [projected]);
   const total = totalPoints(mine);
@@ -249,30 +251,32 @@ export default function BoardPage() {
       ) : (
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
           <div className="space-y-8">
-            {byDay(games).map(([label, dayGames]) => (
-              <section key={label}>
-                <h2 className="mb-4 font-display text-xl font-black uppercase tracking-wide text-mute">{label}</h2>
-                <div className="space-y-4">
-                  {dayGames.map((game, position) => (
-                    <div key={game.game} className="animate-rise" style={{ animationDelay: `${position * 60}ms` }}>
-                      <GameCard
-                        game={game}
-                        roundId={round.roundId}
-                        lockTs={round.endTs}
-                        crowd={crowd}
-                        pickers={round.voters}
-                        points={mine}
-                        selected={selectedSide(game)}
-                        remaining={remaining}
-                        locked={locked}
-                        onSelect={(index) => selectSide(game, index)}
-                        onPoints={setPoints}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </section>
-            ))}
+            <section>
+              <div className="mb-4 flex items-baseline justify-between gap-3">
+                <h2 className="font-display text-xl font-black uppercase tracking-wide text-mute">Busiest first</h2>
+                <p className="text-xs text-mute">Ranked by dollars traded on Polymarket in the last 24 hours</p>
+              </div>
+              <div className="space-y-4">
+                {ranked.map((game, position) => (
+                  <div key={game.game} className="animate-rise" style={{ animationDelay: `${position * 60}ms` }}>
+                    <GameCard
+                      game={game}
+                      rank={position + 1}
+                      roundId={round.roundId}
+                      lockTs={round.endTs}
+                      crowd={crowd}
+                      pickers={round.voters}
+                      points={mine}
+                      selected={selectedSide(game)}
+                      remaining={remaining}
+                      locked={locked}
+                      onSelect={(index) => selectSide(game, index)}
+                      onPoints={setPoints}
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
             <div className="lg:hidden">
               <Ticket round={round} proposals={projected} />
             </div>
@@ -510,19 +514,3 @@ function BoardSkeleton() {
   );
 }
 
-function byDay(games: GameView[]): [string, GameView[]][] {
-  const groups = new Map<string, GameView[]>();
-  const today = new Date();
-  for (const game of games) {
-    const date = new Date(game.gameStart);
-    const days = Math.round(
-      (new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() -
-        new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) /
-        86_400_000,
-    );
-    const label =
-      days === 0 ? "Today" : days === 1 ? "Tomorrow" : date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
-    groups.set(label, [...(groups.get(label) ?? []), game]);
-  }
-  return [...groups.entries()];
-}

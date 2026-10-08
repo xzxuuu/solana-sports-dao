@@ -484,6 +484,7 @@ async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundVi
       gameStart: proposal.gameStart.toISOString(),
       price: proposal.price,
       openPrice: proposal.openPrice ?? proposal.price,
+      volume: proposal.volume,
       crowd: round2(proposal.crowd),
       result: proposal.result,
       polymarketUrl: proposal.polymarketUrl,

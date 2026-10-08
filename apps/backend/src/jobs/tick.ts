@@ -112,15 +112,15 @@ async function maintainOpenRound(): Promise<void> {
 }
 
 async function refreshPrices(proposals: Proposal[], candidates: CandidateGame[]): Promise<void> {
-  const bySide = new Map<string, number>();
+  const bySide = new Map<string, { price: number; volume: number }>();
   for (const game of candidates) {
-    for (const side of game.sides) bySide.set(`${side.conditionId}:${side.outcomeIndex}`, side.price);
+    for (const side of game.sides) bySide.set(`${side.conditionId}:${side.outcomeIndex}`, { price: side.price, volume: game.volume });
   }
   await Promise.all(
     proposals.flatMap((proposal) => {
-      const price = bySide.get(`${proposal.conditionId}:${proposal.outcomeIndex}`);
-      if (price === undefined || price === proposal.price) return [];
-      return [prisma.proposal.update({ where: { id: proposal.id }, data: { price } })];
+      const fresh = bySide.get(`${proposal.conditionId}:${proposal.outcomeIndex}`);
+      if (!fresh || (fresh.price === proposal.price && fresh.volume === proposal.volume)) return [];
+      return [prisma.proposal.update({ where: { id: proposal.id }, data: { price: fresh.price, volume: fresh.volume } })];
     }),
   );
 }
@@ -200,6 +200,7 @@ async function appendGames(roundId: number, existing: Proposal[], games: Candida
         gameStart: game.gameStart,
         price: side.price,
         openPrice: side.price,
+        volume: game.volume,
         polymarketUrl: `https://polymarket.com/event/${game.eventSlug}`,
       };
     });

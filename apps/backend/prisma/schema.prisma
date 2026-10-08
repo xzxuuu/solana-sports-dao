@@ -101,6 +101,8 @@ model Proposal {
   price         Float
   /// The price when the side went on the slate, so the board can show how the line has moved.
   openPrice     Float?
+  /// Dollars traded on the game in the last 24 hours, refreshed while the form is open. The board ranks by it.
+  volume        Float       @default(0)
   crowd         Float       @default(0)
   result        SideResult?
   polymarketUrl String

@@ -8,7 +8,9 @@ import { TeamBadge } from "./TeamBadge";
 
 /** Tonight's games as a scoreboard: each side's share of the crowd, with today's locks lit. */
 export function SlateBoard({ round }: { round: RoundView }) {
-  const games = groupGames(round.proposals).slice(0, 6);
+  const games = groupGames(round.proposals)
+    .sort((a, b) => b.volume - a.volume)
+    .slice(0, 6);
   const locks = new Set(buildBook(round.proposals).map((line) => line.index));
   const { ms, parts } = useCountdown(round.endTs);
   const pot = openPotUsd(round);
