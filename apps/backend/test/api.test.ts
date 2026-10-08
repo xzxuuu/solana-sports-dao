@@ -351,6 +351,20 @@ describe("api", { skip, concurrency: false }, () => {
     assert.equal((await call("/rounds/x/games/0/history")).status, 404);
   });
 
+  it("lets a signed wallet pick before the token exists, counting it once", async () => {
+    await seedRound(1, 2);
+    const wallet = Keypair.generate();
+    const allocations = { "0": 100 };
+    const signedAt = new Date().toISOString();
+    const signature = Buffer.from(ed25519.sign(new TextEncoder().encode(ballotMessage({ roundId: 1, allocations, signedAt })), wallet.secretKey.slice(0, 32))).toString("base64");
+    const saved = await call("/ballot", { voter: wallet.publicKey.toBase58(), allocations, signedAt, signature });
+    assert.equal(saved.status, 200);
+    assert.equal((await call(`/ballot?voter=${wallet.publicKey.toBase58()}`)).json.weight, "1");
+    // A bad signature is still refused.
+    const forged = await call("/ballot", { voter: Keypair.generate().publicKey.toBase58(), allocations, signedAt, signature });
+    assert.equal(forged.status, 401);
+  });
+
   it("limits request size and write rate", async () => {
     await seedRound(1, 2);
     assert.equal((await call("/voter/name", JSON.stringify({ voter: A, name: "x".repeat(10_000) }))).status, 413);

@@ -13,6 +13,12 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 /** Second-pass fill never lets one sport take more than this many games. */
 const MAX_PER_SPORT = 4;
+/** Spots held back at the open for games that heat up during the day. */
+export const LATE_SLOTS = 2;
+/** When the held-back spots open, before the lock. */
+const LATE_OPENS_BEFORE_LOCK = 12 * HOUR;
+/** No games are added this close to the lock, so there's time to pick them. */
+const LAST_ADD_BEFORE_LOCK = HOUR;
 
 let ticking = false;
 
@@ -103,7 +109,7 @@ async function maintainOpenRound(): Promise<void> {
   const [from, to] = slateWindow(round);
   const candidates = await fetchCandidateGames(from, to);
   await refreshPrices(round.proposals, candidates);
-  const added = pickAdditions(round.proposals, candidates);
+  const added = pickAdditions(round.proposals, candidates, slateLimit(round.endTs.getTime(), Date.now()));
   if (added.length > 0) {
     await appendGames(round.id, round.proposals, added);
     console.log(`round ${round.id}: added ${added.map((game) => game.title).join(", ")}`);
@@ -130,14 +136,24 @@ async function refreshPrices(proposals: Proposal[], candidates: CandidateGame[])
  * of the rest, by dollars traded in the last 24 hours. A game whose market is
  * too thin or too wide to take the bet never makes it.
  */
-export function pickAdditions(existing: Proposal[], candidates: CandidateGame[]): CandidateGame[] {
+/**
+ * How many games the slate may hold right now. Most spots fill at the open;
+ * the rest open later in the day for games that heat up, and nothing is added
+ * in the last hour before the lock.
+ */
+export function slateLimit(lockMs: number, nowMs: number): number {
+  if (nowMs >= lockMs - LAST_ADD_BEFORE_LOCK) return 0;
+  return nowMs >= lockMs - LATE_OPENS_BEFORE_LOCK ? MAX_GAMES : MAX_GAMES - LATE_SLOTS;
+}
+
+export function pickAdditions(existing: Proposal[], candidates: CandidateGame[], limit = MAX_GAMES): CandidateGame[] {
   const taken = new Set(existing.map((proposal) => proposal.eventSlug));
   const counts = new Map<string, number>();
   for (const slug of taken) {
     const sport = existing.find((proposal) => proposal.eventSlug === slug)?.sport;
     if (sport) counts.set(sport, (counts.get(sport) ?? 0) + 1);
   }
-  let room = MAX_GAMES - taken.size;
+  let room = Math.max(0, limit - taken.size);
   const pool = candidates
     .filter((game) => !taken.has(game.eventSlug) && isBettable(game))
     .sort((a, b) => b.volume - a.volume);

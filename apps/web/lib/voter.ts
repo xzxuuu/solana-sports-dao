@@ -25,17 +25,19 @@ export function voterId(): string {
 }
 
 /**
- * Who is picking: the connected wallet once the token is live, this browser's
- * practice id before that. `voter` is null while a live visitor has no wallet connected.
+ * Who is picking: the connected wallet whenever there is one, so picks follow
+ * the wallet across devices. Without a wallet, picks are tied to this browser
+ * until the token is live; after that a wallet is required.
  */
-export function useVoter(): { voter: string | null; needsWallet: boolean } {
+export function useVoter(): { voter: string | null; needsWallet: boolean; isWallet: boolean } {
   const { publicKey } = useWallet();
   const [practice, setPractice] = useState<string | null>(null);
   useEffect(() => {
     if (!LIVE) setPractice(voterId());
   }, []);
-  if (LIVE) return { voter: publicKey?.toBase58() ?? null, needsWallet: !publicKey };
-  return { voter: practice, needsWallet: false };
+  if (publicKey) return { voter: publicKey.toBase58(), needsWallet: false, isWallet: true };
+  if (LIVE) return { voter: null, needsWallet: true, isWallet: false };
+  return { voter: practice, needsWallet: false, isWallet: false };
 }
 
 /** Sign text with the connected wallet and return the signature as base64. */

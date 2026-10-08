@@ -13,6 +13,7 @@ const STEP = 5;
 export function GameCard({
   game,
   rank,
+  isNew = false,
   roundId,
   lockTs,
   crowd,
@@ -27,6 +28,8 @@ export function GameCard({
   game: GameView;
   /** Position on the board, busiest first. */
   rank: number;
+  /** Joined the slate later in the day, after betting picked up. */
+  isNew?: boolean;
   roundId: number;
   /** When the form locks, marked on the line chart. */
   lockTs: string;
@@ -55,6 +58,7 @@ export function GameCard({
       <div className="flex items-center justify-between gap-2 text-xs text-mute">
         <span className="flex flex-wrap items-center gap-x-2">
           <span className="numeral text-sm text-ink/60">#{rank}</span>
+          {isNew ? <span className="rounded bg-volt/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-volt">New</span> : null}
           <span>
             <span className="font-semibold text-ink/80">{game.leagueName}</span> · {kickoff(game.gameStart)}
           </span>

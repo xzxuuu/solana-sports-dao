@@ -91,7 +91,7 @@ export default function WinningsPage() {
 }
 
 function NameEditor({ name, onRenamed }: { name: string; onRenamed: (name: string) => void }) {
-  const { voter } = useVoter();
+  const { voter, isWallet } = useVoter();
   const { signMessage } = useWallet();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -104,7 +104,7 @@ function NameEditor({ name, onRenamed }: { name: string; onRenamed: (name: strin
       if (!name) throw new Error("Use 2 to 24 letters, numbers, or spaces.");
       // A wallet's address is public, so renaming it takes that wallet's signature.
       let signed: { signedAt: string; signature: string } | undefined;
-      if (LIVE) {
+      if (isWallet) {
         const signedAt = new Date().toISOString();
         signed = { signedAt, signature: await signText(signMessage, nameMessage({ name, signedAt })) };
       }

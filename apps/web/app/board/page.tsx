@@ -17,7 +17,7 @@ import { api } from "../../lib/api";
 import { readable } from "../../lib/color";
 import { BRAND } from "../../lib/brand";
 import { projectCrowd, sameAllocations, totalPoints } from "../../lib/book";
-import { LIVE, money, openPotUsd } from "../../lib/format";
+import { money, openPotUsd } from "../../lib/format";
 import { useCurrentRound } from "../../lib/useRound";
 import { signText, useVoter } from "../../lib/voter";
 
@@ -27,7 +27,7 @@ export default function BoardPage() {
   const { round, loaded, error, setRound } = useCurrentRound();
   const { signMessage } = useWallet();
   const { setVisible: openWalletModal } = useWalletModal();
-  const { voter, needsWallet } = useVoter();
+  const { voter, needsWallet, isWallet } = useVoter();
   const [name, setName] = useState("");
   const [weight, setWeight] = useState(1);
   const [saved, setSaved] = useState<Allocations>({});
@@ -75,6 +75,9 @@ export default function BoardPage() {
   const games = useMemo(() => (round ? groupGames(round.proposals) : []), [round]);
   // Busiest games first: where the money is, the market price is sharpest and the bet fills cleanest.
   const ranked = useMemo(() => [...games].sort((a, b) => b.volume - a.volume || a.gameStart.localeCompare(b.gameStart)), [games]);
+  // Games that joined at least half an hour after the slate's first ones came in later in the day.
+  const firstAdded = useMemo(() => Math.min(...games.map((game) => new Date(game.addedAt).getTime())), [games]);
+  const isNew = (game: GameView) => new Date(game.addedAt).getTime() - firstAdded > 30 * 60_000;
   const [sport, setSport] = useSportFilter();
   const sports = useMemo(() => {
     const counts = new Map<SportCategory, number>();
@@ -171,8 +174,8 @@ export default function BoardPage() {
     if (!round || !voter || total !== 100) return;
     setSaving(true);
     try {
-      if (LIVE) {
-        // A free signature, not a transaction. The server weighs it by this wallet's snapshot balance.
+      if (isWallet) {
+        // A free signature, not a transaction. Once the token is live, the server weighs it by this wallet's holdings.
         const signedAt = new Date().toISOString();
         const signature = await signText(signMessage, ballotMessage({ roundId: round.roundId, allocations: mine, signedAt }));
         setRound(await api.saveBallot(voter, mine, { signedAt, signature }));
@@ -204,8 +207,8 @@ export default function BoardPage() {
   );
 
   const saveLabel = saving
-    ? LIVE
-      ? "Sign in your wallet…"
+    ? isWallet
+      ? "Approve in your wallet…"
       : "Locking in…"
     : locked
       ? "Picks are locked"
@@ -283,6 +286,7 @@ export default function BoardPage() {
                     <GameCard
                       game={game}
                       rank={ranked.indexOf(game) + 1}
+                      isNew={isNew(game)}
                       roundId={round.roundId}
                       lockTs={round.endTs}
                       crowd={crowd}

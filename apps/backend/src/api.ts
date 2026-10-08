@@ -110,7 +110,7 @@ export function createApp(): Hono {
           prisma.card.findUnique({ where: { roundId_voter: { roundId: round.id, voter } } }),
         ])
       : [[], null];
-    const weight = isPracticeVoter(voter) || !round ? 1n : ((await snapshotWeight(round.id, voter)) ?? 0n);
+    const weight = isPracticeVoter(voter) || !round ? 1n : await walletWeight(round.id, voter);
     const view: BallotView = {
       voter,
       name: await voterName(voter),
@@ -151,9 +151,8 @@ export function createApp(): Hono {
     if (!isPracticeVoter(voter)) {
       const verified = verifyCard(voter, round.id, lines, body?.signedAt, body?.signature);
       if (typeof verified === "string") return c.json({ error: verified }, 401);
-      const held = await snapshotWeight(round.id, voter);
-      if (held === null) return c.json({ error: "Only wallets that have held since today's form opened can pick." }, 403);
-      weight = held;
+      weight = await walletWeight(round.id, voter);
+      if (weight === 0n) return c.json({ error: "Only wallets holding $LOCKR since today's picks opened can pick." }, 403);
       signed = verified;
     }
 
@@ -485,6 +484,7 @@ async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundVi
       price: proposal.price,
       openPrice: proposal.openPrice ?? proposal.price,
       volume: proposal.volume,
+      addedAt: proposal.addedAt.toISOString(),
       crowd: round2(proposal.crowd),
       result: proposal.result,
       polymarketUrl: proposal.polymarketUrl,
@@ -568,4 +568,15 @@ async function voterName(voter: string): Promise<string> {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/**
+ * What a wallet's picks count for on a day: its holdings once the day has a
+ * holder snapshot (the token is live), or 1 for every wallet before that,
+ * when there are no holdings to weigh.
+ */
+async function walletWeight(roundId: number, wallet: string): Promise<bigint> {
+  const snapshotted = config.executionMode === "live" || (await prisma.holderSnapshot.count({ where: { roundId } })) > 0;
+  if (!snapshotted) return 1n;
+  return (await snapshotWeight(roundId, wallet)) ?? 0n;
 }

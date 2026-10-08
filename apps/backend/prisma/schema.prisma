@@ -107,6 +107,8 @@ model Proposal {
   openPrice     Float?
   /// Dollars traded on the game in the last 24 hours, refreshed while the form is open. The board ranks by it.
   volume        Float       @default(0)
+  /// When the game joined the slate. Games added after the open are flagged as new on the board.
+  addedAt       DateTime    @default(now())
   crowd         Float       @default(0)
   result        SideResult?
   polymarketUrl String

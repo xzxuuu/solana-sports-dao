@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Proposal } from "@prisma/client";
 import { config } from "../src/config";
-import { nextClose, pickAdditions, splitStake } from "../src/jobs/tick";
+import { nextClose, pickAdditions, splitStake, slateLimit } from "../src/jobs/tick";
 import type { CandidateGame } from "../src/polymarket/gamma";
 import { lamportsToUsdc } from "../src/prices";
 import { distributionTree } from "../src/distribution";
@@ -41,6 +41,17 @@ describe("splitStake", () => {
   });
 });
 
+describe("slateLimit", () => {
+  const lock = Date.UTC(2026, 9, 8, 16);
+  const HOUR = 3_600_000;
+  it("holds back the late spots until 12 hours before the lock, and adds nothing in the last hour", () => {
+    assert.equal(slateLimit(lock, lock - 20 * HOUR), 6);
+    assert.equal(slateLimit(lock, lock - 12 * HOUR), 8);
+    assert.equal(slateLimit(lock, lock - 2 * HOUR), 8);
+    assert.equal(slateLimit(lock, lock - HOUR), 0);
+  });
+});
+
 describe("pickAdditions", () => {
   let next = 0;
   const game = (sport: CandidateGame["sport"], volume: number): CandidateGame => {
@@ -70,6 +81,17 @@ describe("pickAdditions", () => {
       ["nhl", "nba", "soccer", "college"],
       "then the next busiest games, whatever the sport",
     );
+  });
+
+  it("leaves the late spots open until they're released", () => {
+    const pool = Array.from({ length: 10 }, (_, index) => game(index % 2 ? "nba" : "nhl", 100_000 - index));
+    const early = pickAdditions([], pool, 6);
+    assert.equal(early.length, 6);
+    // Later in the day a game surges past everything else; it takes one of the released spots.
+    const surge = game("soccer", 900_000);
+    const late = pickAdditions(existing(early), [...pool, surge], 8);
+    assert.equal(late.length, 2);
+    assert.equal(late[0].eventSlug, surge.eventSlug);
   });
 
   it("leaves out games under the volume floor", () => {

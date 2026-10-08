@@ -225,8 +225,9 @@ const FAQ: [string, React.ReactNode][] = [
     <p key="a">
       By money. Every game on Polymarket starting in the 24 hours after the lock is ranked by how much was bet on it in the last day, and the{" "}
       {MAX_GAMES} most-bet games make the board, with no more than 4 from any one sport. A game also needs at least $5,000 bet that day and
-      enough buyers and sellers that the room&apos;s bet gets a fair price. Games can be added during the day, but a game never comes off the
-      board once it&apos;s on. You can filter the board by sport.
+      enough buyers and sellers that the room&apos;s bet gets a fair price. Six games go up when picks open. The last two spots open 12 hours
+      before the lock for games that heat up during the day, and they&apos;re tagged New. A game never comes off the board once it&apos;s on, so
+      your picks always stay valid. The board is sorted by betting volume and keeps updating, and you can filter it by sport.
     </p>,
   ],
   [

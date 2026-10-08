@@ -37,6 +37,8 @@ export type ProposalView = {
   openPrice: number;
   /** Dollars traded on the game in the last 24 hours. */
   volume: number;
+  /** When the game joined the slate. */
+  addedAt: string;
   /** Average share of everyone's 100 points, 0..100. */
   crowd: number;
   result: SideResult | null;
@@ -53,6 +55,8 @@ export type GameView = {
   polymarketUrl: string;
   /** Dollars traded on the game in the last 24 hours. */
   volume: number;
+  /** When the game joined the slate. */
+  addedAt: string;
   sides: [ProposalView, ProposalView];
 };
 
@@ -77,6 +81,7 @@ export function groupGames(proposals: ProposalView[]): GameView[] {
       gameStart: first.gameStart,
       polymarketUrl: first.polymarketUrl,
       volume: first.volume ?? 0,
+      addedAt: first.addedAt,
       sides: [sides[0], sides[1]],
     });
   }

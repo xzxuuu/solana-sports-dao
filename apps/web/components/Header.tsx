@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
-import { LIVE } from "../lib/format";
 import { useCurrentRound } from "../lib/useRound";
 import { useCountdown } from "./Countdown";
 import { Logo } from "./Logo";
+import { WalletChip } from "./WalletChip";
 
 const links = [
   { href: "/board", label: "Today" },
@@ -17,8 +17,6 @@ const links = [
 
 export function Header() {
   const pathname = usePathname();
-  // Wallets only do something once the token is live; in practice season the button would just confuse.
-  const showWallet = LIVE;
 
   return (
     <header className="sticky top-0 z-40 border-b border-line/60 bg-night/90 backdrop-blur">
@@ -44,7 +42,10 @@ export function Header() {
         </nav>
         <div className="hidden items-center gap-5 md:flex">
           {pathname === "/board" ? null : <LockTime />}
-          {showWallet ? <WalletMultiButton /> : null}
+          <WalletMultiButton />
+        </div>
+        <div className="md:hidden">
+          <WalletChip />
         </div>
       </div>
     </header>
