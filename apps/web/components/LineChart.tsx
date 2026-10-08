@@ -16,7 +16,10 @@ type Range = keyof typeof RANGES;
  * the last day or week, with the lock marked. A favorite sliding is often
  * news (an injury, a lineup) the room should see before it locks.
  */
-export function LineChart({ roundId, game, lockTs }: { roundId: number; game: number; lockTs: string }) {
+export function LineChart({ roundId, game, lockTs, focus }: { roundId: number; game: number; lockTs: string; focus: number }) {
+  // One team at a time, so the axis can zoom to its own range and a few cents of movement is visible.
+  const [focused, setFocused] = useState(focus);
+  useEffect(() => setFocused(focus), [focus]);
   const [view, setView] = useState<LineHistoryView | null>(null);
   const [error, setError] = useState("");
   const [range, setRange] = useState<Range>("1D");
@@ -68,9 +71,17 @@ export function LineChart({ roundId, game, lockTs }: { roundId: number; game: nu
   const t0 = Math.min(...all.map((point) => point.t));
   const t1 = Math.max(...all.map((point) => point.t));
   const x = (t: number) => pad.left + ((t - t0) / Math.max(1, t1 - t0)) * (width - pad.left - pad.right);
-  const y = (p: number) => pad.top + (1 - p) * (height - pad.top - pad.bottom);
+  const main = series.find((side) => side.index === focused) ?? series[0];
+  const prices = main.points.map((point) => point.p);
+  // Zoom to this team's range, at least 8 points tall so noise doesn't look like a swing.
+  const middle = (Math.min(...prices) + Math.max(...prices)) / 2;
+  const half = Math.max(0.04, (Math.max(...prices) - Math.min(...prices)) / 2 + 0.015);
+  const lo = Math.max(0, Math.min(middle - half, 1 - 2 * half));
+  const hi = Math.min(1, lo + 2 * half);
+  const y = (p: number) => pad.top + ((hi - p) / (hi - lo)) * (height - pad.top - pad.bottom);
+  const levels = [0.2, 0.5, 0.8].map((share) => Math.round((lo + (hi - lo) * share) * 100) / 100);
   const lock = new Date(lockTs).getTime() / 1000;
-  const reference = series[0]?.points ?? [];
+  const reference = main.points;
   const at = hover === null ? null : reference[hover];
   const size = BUCKET[range];
   const peak = Math.max(1, ...volume.map((bucket) => bucket.usd));
@@ -115,11 +126,11 @@ export function LineChart({ roundId, game, lockTs }: { roundId: number; game: nu
             setHover(best);
           }}
         >
-          {[0.25, 0.5, 0.75].map((level) => (
+          {levels.map((level) => (
             <g key={level}>
-              <line x1={pad.left} x2={width - pad.right} y1={y(level)} y2={y(level)} stroke="rgb(var(--line))" strokeDasharray={level === 0.5 ? "0" : "3 4"} />
+              <line x1={pad.left} x2={width - pad.right} y1={y(level)} y2={y(level)} stroke="rgb(var(--line))" strokeDasharray="3 4" />
               <text x={width - pad.right + 6} y={y(level) + 4} className="fill-mute text-[10px] tabular-nums">
-                {level * 100}%
+                {Math.round(level * 100)}%
               </text>
             </g>
           ))}
@@ -131,16 +142,19 @@ export function LineChart({ roundId, game, lockTs }: { roundId: number; game: nu
               </text>
             </g>
           ) : null}
-          {series.map((side) => (
-            <path
-              key={side.index}
-              d={side.points.map((point, index) => `${index === 0 ? "M" : "L"}${x(point.t).toFixed(1)},${y(point.p).toFixed(1)}`).join(" ")}
-              fill="none"
-              stroke={side.color}
-              strokeWidth={2}
-              strokeLinejoin="round"
-            />
-          ))}
+          <path
+            d={`${main.points.map((point, index) => `${index === 0 ? "M" : "L"}${x(point.t).toFixed(1)},${y(point.p).toFixed(1)}`).join(" ")} L${x(main.points.at(-1)!.t)},${height - pad.bottom} L${x(main.points[0].t)},${height - pad.bottom} Z`}
+            fill={main.color}
+            fillOpacity={0.08}
+          />
+          <path
+            d={main.points.map((point, index) => `${index === 0 ? "M" : "L"}${x(point.t).toFixed(1)},${y(point.p).toFixed(1)}`).join(" ")}
+            fill="none"
+            stroke={main.color}
+            strokeWidth={2.25}
+            strokeLinejoin="round"
+          />
+          {at ? <circle cx={x(at.t)} cy={y(at.p)} r={4} fill={main.color} stroke="rgb(var(--night))" strokeWidth={2} /> : null}
           {at ? <line x1={x(at.t)} x2={x(at.t)} y1={pad.top} y2={height - pad.bottom} stroke="rgb(var(--mute))" strokeOpacity={0.5} /> : null}
         </svg>
         <svg viewBox={`0 0 ${width} ${volumeHeight}`} className="h-11 w-full" aria-label={`${money(traded, { cents: false })} traded`}>
@@ -190,18 +204,26 @@ export function LineChart({ roundId, game, lockTs }: { roundId: number; game: nu
           </div>
         ) : null}
       </div>
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-mute">Showing</span>
         {series.map((side) => {
           const first = side.points[0]?.p ?? 0;
           const last = side.points.at(-1)?.p ?? 0;
           const cents = Math.round((last - first) * 100);
+          const active = side.index === main.index;
           return (
-            <span key={side.index} className="flex items-center gap-1.5 tabular-nums">
+            <button
+              key={side.index}
+              type="button"
+              onClick={() => setFocused(side.index)}
+              aria-pressed={active}
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 tabular-nums transition ${active ? "border-line bg-raised/60" : "border-transparent opacity-60 hover:opacity-100"}`}
+            >
               <span className="h-0.5 w-3 rounded-full" style={{ background: side.color }} />
               <span className="font-semibold">{side.team}</span>
               <span className="text-mute">{Math.round(last * 100)}%</span>
               {cents !== 0 ? <span className={cents > 0 ? "text-volt" : "text-loss"}>{cents > 0 ? "▲" : "▼"}{Math.abs(cents)}¢ {range === "1D" ? "today" : "this week"}</span> : null}
-            </span>
+            </button>
           );
         })}
       </div>

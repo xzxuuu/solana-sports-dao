@@ -92,7 +92,7 @@ export function GameCard({
       </button>
       {chart ? (
         <div className="mt-2 rounded-xl border border-line/70 bg-night/40 p-3">
-          <LineChart roundId={roundId} game={game.game} lockTs={lockTs} />
+          <LineChart roundId={roundId} game={game.game} lockTs={lockTs} focus={selected ?? (home.price >= away.price ? home.index : away.index)} />
         </div>
       ) : null}
 
