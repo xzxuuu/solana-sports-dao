@@ -1,29 +1,26 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import { Big_Shoulders, JetBrains_Mono, Manrope } from "next/font/google";
+import localFont from "next/font/local";
 import { Header } from "../components/Header";
 import { Providers } from "../components/Providers";
 import { BRAND } from "../lib/brand";
 import "./globals.css";
 
-const display = Big_Shoulders({
-  subsets: ["latin"],
-  weight: ["700", "800", "900"],
+// Fonts ship with the app (OFL-licensed variable fonts, Latin subset) so a build never depends on reaching Google.
+const display = localFont({
+  src: "./fonts/BigShoulders-latin.woff2",
+  weight: "700 900",
   variable: "--font-display",
+  display: "swap",
   // Next has no fallback metrics for this family; skip the adjustment instead of warning.
   adjustFontFallback: false,
 });
 
-const body = Manrope({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+const body = localFont({
+  src: "./fonts/Manrope-latin.woff2",
+  weight: "400 700",
   variable: "--font-body",
-});
-
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-mono",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -39,7 +36,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className={`${display.variable} ${body.variable} ${mono.variable} font-sans antialiased`}>
+      <body className={`${display.variable} ${body.variable} font-sans antialiased`}>
         <div className="stadium" aria-hidden />
         <Providers>
           <Header />
