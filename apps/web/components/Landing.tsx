@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { CONVICTION_FLOOR, MAX_FILLED_LINES, RANDOM_SAMPLES, type RoundView } from "@dao-bet/shared";
+import { CONVICTION_FLOOR, MAX_FILLED_LINES, RANDOM_SAMPLES, groupGames, type RoundView } from "@dao-bet/shared";
+import { americanOdds, compactMoney, money, openPotUsd } from "../lib/format";
+import { LineChart } from "./LineChart";
 import { BRAND } from "../lib/brand";
 import { Scoreboard } from "./Countdown";
 import { LockMark } from "./LockMark";
@@ -91,7 +93,7 @@ export function Story() {
         </div>
       </div>
 
-      <ol className="space-y-6 lg:space-y-[18vh] lg:py-[8vh]">
+      <ol className="space-y-6 lg:space-y-16 lg:py-4">
         {MOVES.map(({ title, body, Visual }, index) => (
           <li
             key={title}
@@ -294,5 +296,131 @@ export function FinalCall({ round }: { round: RoundView | null }) {
         </Link>
       </Reveal>
     </section>
+  );
+}
+
+/**
+ * Tonight in numbers, straight from the live slate: real money on real games.
+ * Everything here is today's data, so the page proves it's live before it explains anything.
+ */
+export function LiveStrip({ round }: { round: RoundView | null }) {
+  if (!round || round.proposals.length === 0) return null;
+  const games = groupGames(round.proposals);
+  const traded = games.reduce((sum, game) => sum + game.volume, 0);
+  const sports = new Set(games.map((game) => game.sport)).size;
+  const pot = openPotUsd(round);
+  const stats: { label: string; value: number; format: (n: number) => string }[] = [
+    { label: "traded on tonight's games, last 24h", value: traded, format: (n) => compactMoney(n) },
+    { label: games.length === 1 ? "game on the slate" : "games on the slate", value: games.length, format: (n) => String(Math.round(n)) },
+    { label: sports === 1 ? "sport" : "sports", value: sports, format: (n) => String(Math.round(n)) },
+    { label: "on the line tonight", value: pot, format: (n) => money(n, { cents: false }) },
+  ];
+  return (
+    <Reveal className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-4">
+      {stats.map((stat, index) => (
+        <div key={stat.label} className="relative bg-surface/80 px-5 py-5">
+          {index === 0 ? (
+            <span className="absolute right-4 top-4 flex items-center gap-1.5 text-[11px] font-medium text-ice">
+              <span className="h-1.5 w-1.5 animate-blink rounded-full bg-ice" /> Live
+            </span>
+          ) : null}
+          <p className="numeral text-4xl leading-none sm:text-5xl">
+            <CountIn value={stat.value} format={stat.format} />
+          </p>
+          <p className="mt-2 text-xs text-mute">{stat.label}</p>
+        </div>
+      ))}
+    </Reveal>
+  );
+}
+
+/**
+ * The idea in one picture, with tonight's busiest game: the market's line,
+ * how it has moved, and the room's lean beside it.
+ */
+export function EdgeSection({ round }: { round: RoundView | null }) {
+  const game = round ? groupGames(round.proposals).sort((a, b) => b.volume - a.volume)[0] : undefined;
+  if (!round || !game) return null;
+  const [home, away] = game.sides;
+  const favorite = home.price >= away.price ? home : away;
+  return (
+    <section className="grid grid-cols-1 items-center gap-10 py-20 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
+      <Reveal>
+        <p className="eyebrow">Where the edge lives</p>
+        <h2 className="mt-3 text-balance font-display text-[2.6rem] font-black uppercase leading-[0.9] sm:text-6xl lg:text-5xl">
+          <span className="block">Market prices it.</span>
+          <span className="block text-volt">Room finds the miss.</span>
+        </h2>
+        <p className="mt-5 max-w-md leading-relaxed text-mute">
+          Every line is Polymarket&apos;s live price, and picking here doesn&apos;t move it. Backing the favorite just buys a fair price. The room
+          earns its keep where it sees something the market doesn&apos;t, like a slide that went too far, or an underdog that&apos;s better than its odds.
+        </p>
+        <ul className="mt-6 space-y-2 text-sm">
+          <li className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-ice" /> <span className="text-ink">Market</span> <span className="text-mute">what Polymarket gives each side</span>
+          </li>
+          <li className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-flare" /> <span className="text-ink">Room</span> <span className="text-mute">where the holders put their points</span>
+          </li>
+        </ul>
+      </Reveal>
+      <Reveal delay={120}>
+        <div className="panel p-5">
+          <div className="flex items-center justify-between text-xs text-mute">
+            <span>
+              Tonight&apos;s busiest game · <span className="text-ink/80">{game.leagueName}</span>
+            </span>
+            <span className="tabular-nums">{compactMoney(game.volume)} traded</span>
+          </div>
+          <div className="mt-4 flex items-center justify-between gap-3">
+            {[home, away].map((side, position) => (
+              <div key={side.index} className={`flex min-w-0 flex-1 items-center gap-3 ${position === 1 ? "flex-row-reverse text-right" : ""}`}>
+                <TeamBadge logo={side.teamLogo} abbr={side.teamAbbr} color={side.teamColor} size="md" />
+                <div className="min-w-0">
+                  <p className="truncate font-display text-2xl font-black uppercase leading-none">
+                    <span className="sm:hidden">{side.teamAbbr}</span>
+                    <span className="hidden sm:inline">{side.team}</span>
+                  </p>
+                  <p className="mt-1 text-xs tabular-nums text-ice">
+                    {Math.round(side.price * 100)}% · {americanOdds(side.price)}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-5 space-y-2">
+            <LeanBar label="Market" left={home.price / (home.price + away.price || 1)} tone="ice" />
+            <LeanBar label="Room" left={home.crowd + away.crowd > 0 ? home.crowd / (home.crowd + away.crowd) : null} tone="flare" />
+            {home.crowd + away.crowd === 0 ? <p className="text-center text-[11px] text-mute">No picks on this game yet.</p> : null}
+          </div>
+          <div className="mt-4 rounded-xl border border-line/70 bg-night/40 p-3">
+            <LineChart roundId={round.roundId} game={game.game} lockTs={round.endTs} focus={favorite.index} initialRange="1W" />
+          </div>
+          <Link href="/board" className="mt-4 flex items-center justify-between text-sm font-medium text-mute hover:text-ink">
+            Every game&apos;s line is on the board
+            <span aria-hidden>→</span>
+          </Link>
+        </div>
+      </Reveal>
+    </section>
+  );
+}
+
+/** One lean, home share on the left, away on the right, as the board draws it. */
+function LeanBar({ label, left, tone }: { label: string; left: number | null; tone: "ice" | "flare" }) {
+  const fill = tone === "ice" ? "bg-ice" : "bg-flare";
+  const pct = left === null ? null : Math.round(left * 100);
+  return (
+    <div className="grid grid-cols-[2.5rem_1fr_3.5rem_1fr_2.5rem] items-center gap-2 text-xs tabular-nums">
+      <span className="text-mute">{pct === null ? "—" : `${pct}%`}</span>
+      <div className="flex h-1.5 justify-end overflow-hidden rounded-l-full bg-raised">
+        <div className={`h-full ${fill}`} style={{ width: `${pct ?? 0}%` }} />
+      </div>
+      <span className="text-center text-[11px] text-mute">{label}</span>
+      <div className="flex h-1.5 overflow-hidden rounded-r-full bg-raised">
+        <div className={`h-full ${fill}`} style={{ width: `${pct === null ? 0 : 100 - pct}%` }} />
+      </div>
+      <span className="text-right text-mute">{pct === null ? "—" : `${100 - pct}%`}</span>
+    </div>
   );
 }

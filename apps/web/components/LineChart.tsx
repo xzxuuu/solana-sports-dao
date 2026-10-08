@@ -16,13 +16,25 @@ type Range = keyof typeof RANGES;
  * the last day or week, with the lock marked. A favorite sliding is often
  * news (an injury, a lineup) the room should see before it locks.
  */
-export function LineChart({ roundId, game, lockTs, focus }: { roundId: number; game: number; lockTs: string; focus: number }) {
+export function LineChart({
+  roundId,
+  game,
+  lockTs,
+  focus,
+  initialRange = "1D",
+}: {
+  roundId: number;
+  game: number;
+  lockTs: string;
+  focus: number;
+  initialRange?: Range;
+}) {
   // One team at a time, so the axis can zoom to its own range and a few cents of movement is visible.
   const [focused, setFocused] = useState(focus);
   useEffect(() => setFocused(focus), [focus]);
   const [view, setView] = useState<LineHistoryView | null>(null);
   const [error, setError] = useState("");
-  const [range, setRange] = useState<Range>("1D");
+  const [range, setRange] = useState<Range>(initialRange);
   const [hover, setHover] = useState<number | null>(null);
 
   useEffect(() => {

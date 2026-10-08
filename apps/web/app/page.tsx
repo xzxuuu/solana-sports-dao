@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { StatsView } from "@dao-bet/shared";
-import { FinalCall, Numbers, Story } from "../components/Landing";
+import { EdgeSection, FinalCall, LiveStrip, Numbers, Story } from "../components/Landing";
 import { CountIn, Reveal, Tilt } from "../components/Motion";
 import { RuleDemo } from "../components/RuleDemo";
 import { SlateBoard } from "../components/SlateBoard";
 import { api } from "../lib/api";
 import { BRAND } from "../lib/brand";
-import { money, usdc } from "../lib/format";
+import { LIVE, money, usdc } from "../lib/format";
 import { useCurrentRound } from "../lib/useRound";
 
 const HEADLINE = ["Only the", "locks get", "bet."];
@@ -52,6 +52,10 @@ export default function LandingPage() {
                 How it works
               </Link>
             </div>
+            <p className="mt-6 flex animate-rise items-center gap-2 text-xs text-mute [animation-delay:760ms]">
+              <span className="h-1.5 w-1.5 rounded-full bg-volt" />
+              {LIVE ? "Real games, real Polymarket prices, paid in USDC." : "Practice season: free to play, real games and prices, no money yet."}
+            </p>
           </div>
 
           <div className="animate-rise [animation-delay:300ms]">
@@ -70,7 +74,11 @@ export default function LandingPage() {
         </div>
       </section>
 
+      <LiveStrip round={round} />
+
       <Story />
+
+      <EdgeSection round={round} />
 
       <section className="py-20">
         <Reveal>
