@@ -239,7 +239,10 @@ const FAQ: [string, React.ReactNode][] = [
   ],
   [
     "Can I change my picks?",
-    <p key="a">Any time until picks lock. Only your latest picks count. After the lock, everyone&apos;s picks are final and published.</p>,
+    <p key="a">
+      Any time until picks lock. Only your latest picks count. Your own picks are visible to you as you make them, but everyone else&apos;s stay hidden
+      until the lock; the room&apos;s split is live on the board. After the lock, every pick is final and published on the Results page.
+    </p>,
   ],
   [
     "What if a star gets hurt after the lock?",

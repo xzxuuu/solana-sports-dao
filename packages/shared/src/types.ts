@@ -178,7 +178,8 @@ export type Allocations = Record<string, number>;
 export type BallotView = {
   voter: string;
   name: string;
-  allocations: Allocations;
+  /** null while the day is open and this wallet hasn't proven it's the one asking. */
+  allocations: Allocations | null;
   savedAt: string | null;
   /** What this voter's card weighs today: snapshot balance (base units) for wallets, "1" in practice. */
   weight: string;
@@ -215,7 +216,8 @@ export type MyRound = {
   status: RoundStatus;
   endTs: string;
   score: number | null;
-  picks: MyPick[];
+  /** null while the day is open and the caller hasn't proven it's this wallet. */
+  picks: MyPick[] | null;
 };
 
 export type MeView = {

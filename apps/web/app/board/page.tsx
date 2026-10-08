@@ -19,7 +19,7 @@ import { BRAND } from "../../lib/brand";
 import { projectCrowd, sameAllocations, totalPoints } from "../../lib/book";
 import { money, openPotUsd } from "../../lib/format";
 import { useCurrentRound } from "../../lib/useRound";
-import { signText, useVoter } from "../../lib/voter";
+import { forgetReadAuth, readAuth, signText, useVoter } from "../../lib/voter";
 
 type Toast = { kind: "ok" | "error"; text: string };
 
@@ -40,35 +40,44 @@ export default function BoardPage() {
   const locked = !round || ms === 0;
 
   // Load your saved card once per round and voter; a new round (or wallet) starts you fresh.
+  // Open picks are private, so a wallet proves it's asking (one signature a day) before they load.
   useEffect(() => {
     if (!voter || !round) return;
     const key = `${voter}:${round.roundId}`;
     if (loadedFor === key) return;
     let cancelled = false;
-    api
-      .ballot(voter)
-      .then((ballot) => {
-        if (cancelled) return;
+    (async () => {
+      const auth = await readAuth(voter, signMessage).catch(() => undefined);
+      const ballot = await api.ballot(voter, auth).catch(() => null);
+      if (cancelled) return;
+      if (ballot && ballot.allocations !== null) {
         setSaved(ballot.allocations);
         setMine(ballot.allocations);
         setFocus({});
         setName(ballot.name);
         setWeight(Number(ballot.weight) || 1);
         setLoadedFor(key);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        // Indexes restart each day, so last round's picks would land on different games. Start empty.
-        setSaved({});
-        setMine({});
-        setFocus({});
-        setLoadedFor(key);
-        setToast({ kind: "error", text: "Couldn't load your saved picks. Saving now will replace them." });
+        return;
+      }
+      // Either the request failed or the server didn't accept the read. A remembered read that
+      // was refused may just be stale or have a clock that's far off, so drop it.
+      if (ballot?.allocations === null && auth) forgetReadAuth();
+      // Indexes restart each day, so last round's picks would land on different games. Start empty.
+      setSaved({});
+      setMine({});
+      setFocus({});
+      setLoadedFor(key);
+      setToast({
+        kind: "error",
+        text: auth || !voter.startsWith("test:")
+          ? "Couldn't load your saved picks. Sign with your wallet to load them, or saving will replace them."
+          : "Couldn't load your saved picks. Saving now will replace them.",
       });
+    })();
     return () => {
       cancelled = true;
     };
-  }, [voter, round, loadedFor]);
+  }, [voter, round, loadedFor, signMessage]);
 
   useEffect(() => {
     if (!toast) return;

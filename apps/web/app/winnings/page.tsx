@@ -15,13 +15,14 @@ import { TreasuryPanel } from "../../components/Treasury";
 import { associatedTokenAddress, claimAll, hexToBytes, useDaoProgram } from "../../lib/anchor";
 import { api } from "../../lib/api";
 import { LIVE, money, signed, usdc } from "../../lib/format";
-import { signText, useVoter } from "../../lib/voter";
+import { readAuth, signText, useVoter } from "../../lib/voter";
 
 const GOVERNANCE_MINT = process.env.NEXT_PUBLIC_GOVERNANCE_MINT ?? "";
 const USDC_MINT = process.env.NEXT_PUBLIC_USDC_MINT ?? "";
 
 export default function WinningsPage() {
   const { voter } = useVoter();
+  const { signMessage } = useWallet();
   const [me, setMe] = useState<MeView | null>(null);
   const [treasury, setTreasury] = useState<TreasuryView | null>(null);
   const [error, setError] = useState("");
@@ -32,13 +33,21 @@ export default function WinningsPage() {
 
   useEffect(() => {
     if (!voter) return;
-    api
-      .me(voter)
-      .then(setMe)
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Your season didn't load."));
-  }, [voter]);
+    let current = true;
+    (async () => {
+      // Declining the read still shows the public parts (name, score); only open picks stay hidden.
+      const auth = await readAuth(voter, signMessage).catch(() => undefined);
+      await api
+        .me(voter, auth)
+        .then((next) => current && setMe(next))
+        .catch((err: unknown) => current && setError(err instanceof Error ? err.message : "Your season didn't load."));
+    })();
+    return () => {
+      current = false;
+    };
+  }, [voter, signMessage]);
 
-  const picks = me?.rounds.flatMap((round) => round.picks) ?? [];
+  const picks = me?.rounds.flatMap((round) => round.picks ?? []) ?? [];
   const graded = picks.filter((pick) => pick.result === "won" || pick.result === "lost");
   const hits = graded.filter((pick) => pick.result === "won").length;
 

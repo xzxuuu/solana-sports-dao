@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519";
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { RANDOM_SAMPLES, ballotMessage, nameMessage, sampleCommit, sampleTimes } from "@dao-bet/shared";
+import { RANDOM_SAMPLES, ballotMessage, nameMessage, readMessage, sampleCommit, sampleTimes } from "@dao-bet/shared";
 
 const url = process.env.TEST_DATABASE_URL;
 // These tests truncate every table, so only ever point them at a database named for testing.
@@ -365,6 +365,40 @@ describe("api", { skip, concurrency: false }, () => {
     assert.equal(forged.status, 401);
   });
 
+  it("shows a wallet's open picks only to a wallet that signed a read, and closed days to everyone", async () => {
+    await seedRound(1, 2);
+    await call("/ballot", { voter: A, allocations: { 0: 100 } });
+    const wallet = Keypair.generate();
+    const voter = wallet.publicKey.toBase58();
+    const allocations = { "0": 100 };
+    const signedAt = new Date().toISOString();
+    const sign = (keys: Keypair, at: string) =>
+      Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt: at })), keys.secretKey.slice(0, 32))).toString("base64");
+    await call("/ballot", { voter, allocations, signedAt, signature: Buffer.from(ed25519.sign(new TextEncoder().encode(ballotMessage({ roundId: 1, allocations, signedAt })), wallet.secretKey.slice(0, 32))).toString("base64") });
+    const query = (extra?: { signedAt: string; signature: string }) => `?${new URLSearchParams({ voter, ...(extra ?? {}) }).toString()}`;
+
+    // Picks stay private while the day is open: no signature, a stranger's signature, or a stale one all see nothing.
+    assert.equal((await call(`/ballot${query()}`)).json.allocations, null);
+    assert.equal((await call(`/me${query()}`)).json.rounds[0].picks, null);
+    const stranger = Keypair.generate();
+    const forged = { signedAt, signature: Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt })), stranger.secretKey.slice(0, 32))).toString("base64") };
+    assert.equal((await call(`/ballot${query(forged)}`)).json.allocations, null);
+    const old = new Date(Date.now() - 2 * 24 * HOUR).toISOString();
+    assert.equal((await call(`/ballot${query({ signedAt: old, signature: sign(wallet, old) })}`)).json.allocations, null);
+
+    // The wallet's own signed read shows its picks.
+    const mine = { signedAt, signature: sign(wallet, signedAt) };
+    assert.deepEqual((await call(`/ballot${query(mine)}`)).json.allocations, allocations);
+    assert.equal((await call(`/me${query(mine)}`)).json.rounds[0].picks.length, 1);
+
+    // Practice browsers keep their secret id and see their own picks as before.
+    assert.deepEqual((await call(`/ballot?voter=${A}`)).json.allocations, { "0": 100 });
+
+    // Once the day locks, its picks are public like the cards.
+    await prisma.round.update({ where: { id: 1 }, data: { status: "executed" } });
+    assert.equal((await call(`/me${query()}`)).json.rounds[0].picks.length, 1);
+  });
+
   it("limits request size and write rate", async () => {
     await seedRound(1, 2);
     assert.equal((await call("/voter/name", JSON.stringify({ voter: A, name: "x".repeat(10_000) }))).status, 413);
@@ -433,7 +467,12 @@ describe("api", { skip, concurrency: false }, () => {
       const newer = card(whale, { "2": 100 });
       assert.equal((await call("/ballot", newer)).status, 200);
       assert.equal((await call("/ballot", older)).status, 409);
-      assert.deepEqual((await call(`/ballot?voter=${whale.publicKey.toBase58()}`)).json.allocations, { "2": 100 });
+      // Reading your own open picks takes a signed read from the wallet.
+      const at = new Date().toISOString();
+      const voter = whale.publicKey.toBase58();
+      const signature = Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt: at })), whale.secretKey.slice(0, 32))).toString("base64");
+      const params = new URLSearchParams({ voter, signedAt: at, signature });
+      assert.deepEqual((await call(`/ballot?${params}`)).json.allocations, { "2": 100 });
     });
 
     it("weighs each card by snapshot balance and publishes every card after the lock", async () => {

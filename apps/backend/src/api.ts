@@ -19,7 +19,7 @@ import {
 } from "@dao-bet/shared";
 import { prisma } from "./db";
 import { config } from "./config";
-import { isPracticeVoter, isVoterId, parseCard, recountCrowd, snapshotWeight, verifyCard, verifyName } from "./cards";
+import { isPracticeVoter, isVoterId, mayReadPicks, parseCard, recountCrowd, snapshotWeight, verifyCard, verifyName } from "./cards";
 import { isPubkey } from "./distribution";
 import { snapshotAudit } from "./holders";
 import { clientAddress, rateLimit, voterKey } from "./limits";
@@ -111,11 +111,13 @@ export function createApp(): Hono {
         ])
       : [[], null];
     const weight = isPracticeVoter(voter) || !round ? 1n : await walletWeight(round.id, voter);
+    // Picks are private until the day locks: only the wallet that signed a read may see its open picks.
+    const visible = !round || mayReadPicks(voter, c.req.query("signedAt"), c.req.query("signature"));
     const view: BallotView = {
       voter,
       name: await voterName(voter),
-      allocations: Object.fromEntries(rows.map((row) => [String(row.proposalIndex), row.percent])),
-      savedAt: card?.signedAt.toISOString() ?? (rows.length > 0 ? rows[0].createdAt.toISOString() : null),
+      allocations: visible ? Object.fromEntries(rows.map((row) => [String(row.proposalIndex), row.percent])) : null,
+      savedAt: visible ? (card?.signedAt.toISOString() ?? (rows.length > 0 ? rows[0].createdAt.toISOString() : null)) : null,
       weight: weight.toString(),
     };
     return c.json(view);
@@ -257,11 +259,16 @@ export function createApp(): Hono {
     const rounds = await prisma.round.findMany({ where: { id: { in: roundIds } }, include: { proposals: true }, orderBy: { id: "desc" } });
     const ranking = await scoreboard();
     const position = ranking.findIndex((row) => row.voter === voter);
+    const mayRead = mayReadPicks(voter, c.req.query("signedAt"), c.req.query("signature"));
     const view: MeView = {
       name: await voterName(voter),
       score: position >= 0 ? ranking[position].view.score : 0,
       rank: position >= 0 ? position + 1 : null,
       rounds: rounds.map((round) => {
+        // Open days stay private until they lock; the score and rank above are public either way.
+        if (round.status === "open" && !mayRead) {
+          return { roundId: round.id, status: round.status, endTs: round.endTs.toISOString(), score: null, picks: null };
+        }
         const picks = votes
           .filter((vote) => vote.roundId === round.id)
           .flatMap((vote) => {

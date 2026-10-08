@@ -29,15 +29,22 @@ function post<T>(path: string, payload: unknown): Promise<T> {
 
 const q = encodeURIComponent;
 
+/** A wallet's signed read of its own open picks, valid for a day. */
+export type ReadAuth = { signedAt: string; signature: string };
+
+function withRead(voter: string, auth?: ReadAuth): string {
+  return new URLSearchParams({ voter, ...(auth ?? {}) }).toString();
+}
+
 export const api = {
   currentRound: () => request<RoundView | null>("/rounds/current"),
   rounds: (limit = 14) => request<RoundView[]>(`/rounds?limit=${limit}`),
-  ballot: (voter: string) => request<BallotView>(`/ballot?voter=${q(voter)}`),
+  ballot: (voter: string, auth?: ReadAuth) => request<BallotView>(`/ballot?${withRead(voter, auth)}`),
   /** Wallet voters pass the signature over `ballotMessage`; practice voters pass nothing. */
   saveBallot: (voter: string, allocations: Allocations, signed?: Signed) => post<RoundView>("/ballot", { voter, allocations, ...signed }),
   rename: (voter: string, name: string, signed?: Signed) => post<{ name: string }>("/voter/name", { voter, name, ...signed }),
   leaderboard: (voter: string) => request<{ rows: LeaderRow[]; you: LeaderRow | null }>(`/leaderboard?voter=${q(voter)}`),
-  me: (voter: string) => request<MeView>(`/me?voter=${q(voter)}`),
+  me: (voter: string, auth?: ReadAuth) => request<MeView>(`/me?${withRead(voter, auth)}`),
   stats: () => request<StatsView>("/stats"),
   treasury: () => request<TreasuryView>("/treasury"),
   history: (roundId: number, game: number) => request<LineHistoryView>(`/rounds/${roundId}/games/${game}/history`),

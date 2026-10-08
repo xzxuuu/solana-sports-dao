@@ -31,6 +31,11 @@ export function ballotMessage(input: { roundId: number; allocations: Allocations
   return ["Lockroom card", `Round: ${input.roundId}`, `Picks: ${picks}`, `Signed: ${input.signedAt}`].join("\n");
 }
 
+/** The text a wallet signs to read its own open picks. Valid for a day, so it's signed once per day. */
+export function readMessage(input: { voter: string; signedAt: string }): string {
+  return ["Lockroom picks", `Wallet: ${input.voter}`, `Signed: ${input.signedAt}`].join("\n");
+}
+
 /** The text a wallet signs to change its leaderboard name. */
 export function nameMessage(input: { name: string; signedAt: string }): string {
   return ["Lockroom name", `Name: ${input.name}`, `Signed: ${input.signedAt}`].join("\n");

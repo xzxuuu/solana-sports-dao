@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useWallet } from "@solana/wallet-adapter-react";
 import { useEffect, useState } from "react";
 import type { LeaderRow, MeView, RoundView, StatsView } from "@dao-bet/shared";
 import { CountUp } from "../../components/CountUp";
@@ -13,7 +14,7 @@ import { RoundCard } from "../../components/RoundCard";
 import { api } from "../../lib/api";
 import { money, shortDate, usdc } from "../../lib/format";
 import { useCurrentRound } from "../../lib/useRound";
-import { useVoter } from "../../lib/voter";
+import { readAuth, useVoter } from "../../lib/voter";
 
 export default function ResultsPage() {
   const [rounds, setRounds] = useState<RoundView[] | null>(null);
@@ -21,16 +22,23 @@ export default function ResultsPage() {
   const [board, setBoard] = useState<{ rows: LeaderRow[]; you: LeaderRow | null }>({ rows: [], you: null });
   const [error, setError] = useState("");
   const { voter } = useVoter();
+  const { signMessage } = useWallet();
   const { round: current } = useCurrentRound();
   const [me, setMe] = useState<MeView | null>(null);
 
   useEffect(() => {
     if (!voter) return;
-    api
-      .me(voter)
-      .then(setMe)
-      .catch(() => setMe(null));
-  }, [voter]);
+    let current = true;
+    (async () => {
+      // Declining the read still shows the public parts (name, score); only open picks stay hidden.
+      const auth = await readAuth(voter, signMessage).catch(() => undefined);
+      const next = await api.me(voter, auth).catch(() => null);
+      if (current) setMe(next);
+    })();
+    return () => {
+      current = false;
+    };
+  }, [voter, signMessage]);
 
   useEffect(() => {
     Promise.all([api.rounds(30), api.stats()])

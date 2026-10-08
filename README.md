@@ -156,3 +156,5 @@ Suites that need Postgres or a validator skip themselves when their env var is m
 - Paper mode counts each browser equally. On chain, weight is the snapshot token balance.
 - Paper identity is a browser id, so it's sybil-able by design. That's fine for practice, not for anything with money.
 - `anchor/keys/dao_bet_engine-keypair.json` is committed. It can't upgrade a deployed program, but until the program is deployed, anyone with repo access could claim that address first on mainnet. Deploy (or rotate the id) before the repo is shared more widely.
+
+**Privacy of open picks.** `/ballot` and `/me` return a day's picks only to the wallet that owns them while the day is open: the wallet signs `readMessage` once a day (`apps/backend/src/cards.ts` `mayReadPicks`, valid 24 hours), and the web app caches that signature for 23 hours. Practice browsers use their secret id. The room's totals stay live on the board; every card is published after the lock.

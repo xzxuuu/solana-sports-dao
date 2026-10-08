@@ -47,11 +47,15 @@ function CardRow({ round }: { round: MyRound }) {
           {open ? <LocksIn endTs={round.endTs} /> : <StatusChip round={round} />}
         </div>
       </header>
-      <ul className="divide-y divide-line/40">
-        {round.picks.map((pick) => (
-          <PickRow key={pick.index} pick={pick} />
-        ))}
-      </ul>
+      {round.picks === null ? (
+        <p className="px-5 py-4 text-sm text-mute">Your picks stay private until the day locks. Sign with your wallet to see them.</p>
+      ) : (
+        <ul className="divide-y divide-line/40">
+          {round.picks.map((pick) => (
+            <PickRow key={pick.index} pick={pick} />
+          ))}
+        </ul>
+      )}
       {open ? (
         <Link href="/board" className="flex items-center justify-between border-t border-line/60 px-5 py-3 text-sm font-medium text-mute hover:text-ink">
           Change your picks until it locks
@@ -100,7 +104,7 @@ function LocksIn({ endTs }: { endTs: string }) {
 }
 
 function StatusChip({ round }: { round: MyRound }) {
-  const done = round.picks.every((pick) => pick.result !== null);
+  const done = (round.picks ?? []).every((pick) => pick.result !== null);
   if (round.status === "cancelled") return <span className="chip">No bet that day</span>;
   return done ? <span className="chip">Final</span> : <span className="chip border-ice/50 text-ice">Locked · games in progress</span>;
 }

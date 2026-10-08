@@ -1,12 +1,14 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { PublicKey } from "@solana/web3.js";
 import type { Prisma, Proposal } from "@prisma/client";
-import { ballotMessage, nameMessage, type Allocations } from "@dao-bet/shared";
+import { ballotMessage, nameMessage, readMessage, type Allocations } from "@dao-bet/shared";
 import { prisma } from "./db";
 import { isPubkey } from "./distribution";
 
 /** A signature is good for this long, so an old one can't be replayed later. */
 const SIGNATURE_WINDOW_MS = 10 * 60 * 1000;
+/** Reads are signed once a day and reused, so they stay valid longer. */
+const READ_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** Practice-season voters are anonymous browser ids; everyone else is a Solana wallet. */
 export function isPracticeVoter(value: string): boolean {
@@ -43,11 +45,17 @@ export function linesToAllocations(lines: CardLine[]): Allocations {
  * Check a wallet's signature over `message`, signed no more than ten minutes
  * from now. Returns the signing time, or what's wrong.
  */
-export function verifySigned(wallet: string, message: string, signedAt: unknown, signature: unknown): Date | string {
+export function verifySigned(
+  wallet: string,
+  message: string,
+  signedAt: unknown,
+  signature: unknown,
+  windowMs = SIGNATURE_WINDOW_MS,
+): Date | string {
   if (typeof signedAt !== "string" || typeof signature !== "string") return "Sign the card with your wallet.";
   const at = new Date(signedAt);
   if (Number.isNaN(at.getTime()) || at.toISOString() !== signedAt) return "That signature has a bad timestamp.";
-  if (Math.abs(Date.now() - at.getTime()) > SIGNATURE_WINDOW_MS) return "That signature is too old. Sign again.";
+  if (Math.abs(Date.now() - at.getTime()) > windowMs) return "That signature is too old. Sign again.";
   let bytes: Uint8Array;
   try {
     bytes = Uint8Array.from(Buffer.from(signature, "base64"));
@@ -72,6 +80,15 @@ export function verifyCard(
   const message = ballotMessage({ roundId, allocations: linesToAllocations(lines), signedAt });
   const at = verifySigned(wallet, message, signedAt, signature);
   return typeof at === "string" ? at : { at, message, signature: String(signature) };
+}
+
+/**
+ * Whether a request may see this wallet's open picks: the wallet signed a read
+ * within the last day. Practice ids are bearer secrets for their browser, so they pass.
+ */
+export function mayReadPicks(voter: string, signedAt: unknown, signature: unknown): boolean {
+  if (!isPubkey(voter)) return true;
+  return verifySigned(voter, readMessage({ voter, signedAt: String(signedAt) }), signedAt, signature, READ_WINDOW_MS) instanceof Date;
 }
 
 export function verifyName(wallet: string, name: string, signedAt: unknown, signature: unknown) {

@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { readMessage } from "@dao-bet/shared";
 import { LIVE } from "./format";
+import type { ReadAuth } from "./api";
 
 const KEY = "dao-bet-voter";
 let memory: string | null = null;
@@ -47,4 +49,42 @@ export async function signText(signMessage: ((message: Uint8Array) => Promise<Ui
   let binary = "";
   for (const byte of signature) binary += String.fromCharCode(byte);
   return btoa(binary);
+}
+
+const READ_KEY = "lockroom-read";
+/** A day, less a margin, so a signature is never sent just as it expires. */
+const READ_TTL_MS = 23 * 60 * 60 * 1000;
+
+/**
+ * Proof that the connected wallet is the one asking for its open picks. The
+ * wallet signs once and the signature is reused for a day, so it doesn't
+ * prompt on every visit. Practice browsers need no proof: their id is the secret.
+ */
+export async function readAuth(voter: string, signMessage?: (message: Uint8Array) => Promise<Uint8Array>): Promise<ReadAuth | undefined> {
+  if (voter.startsWith("test:")) return undefined;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(READ_KEY) ?? "null") as (ReadAuth & { voter: string }) | null;
+    if (saved && saved.voter === voter && Date.now() - Date.parse(saved.signedAt) < READ_TTL_MS) {
+      return { signedAt: saved.signedAt, signature: saved.signature };
+    }
+  } catch {
+    // Storage blocked: sign each time instead.
+  }
+  const signedAt = new Date().toISOString();
+  const signature = await signText(signMessage, readMessage({ voter, signedAt }));
+  try {
+    window.localStorage.setItem(READ_KEY, JSON.stringify({ voter, signedAt, signature }));
+  } catch {
+    // Not remembered; the wallet will ask again next visit.
+  }
+  return { signedAt, signature };
+}
+
+/** Drop a remembered read, e.g. when the server refused it (often a device clock that's far off). */
+export function forgetReadAuth(): void {
+  try {
+    window.localStorage.removeItem(READ_KEY);
+  } catch {
+    // Nothing to forget.
+  }
 }
