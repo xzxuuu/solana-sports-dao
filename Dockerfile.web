@@ -1,0 +1,11 @@
+# The Next.js site. BACKEND_URL is baked into its /backend proxy at build time.
+FROM node:22-slim
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@10.18.0 --activate
+COPY . .
+RUN pnpm install --frozen-lockfile --filter "@dao-bet/web..."
+ARG BACKEND_URL
+ARG NEXT_PUBLIC_EXECUTION_MODE=paper
+ENV BACKEND_URL=$BACKEND_URL NEXT_PUBLIC_EXECUTION_MODE=$NEXT_PUBLIC_EXECUTION_MODE NEXT_TELEMETRY_DISABLED=1
+RUN pnpm --filter @dao-bet/shared build && pnpm --filter @dao-bet/web build
+CMD pnpm --filter @dao-bet/web start

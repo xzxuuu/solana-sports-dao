@@ -1,0 +1,16 @@
+# Never ship local secrets, data, or build output to a deploy.
+.env
+.env.*
+!.env.example
+.pgdata
+.claude
+**/node_modules
+**/.next
+**/.next-build
+**/dist
+**/.turbo
+anchor/target
+anchor/test-wallet.json
+anchor/.anchor
+**/*.log
+.git
