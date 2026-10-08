@@ -4,9 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { LineHistoryView } from "@dao-bet/shared";
 import { api } from "../lib/api";
 import { readable } from "../lib/color";
-import { americanOdds } from "../lib/format";
+import { americanOdds, money } from "../lib/format";
 
 const RANGES = { "1D": 86_400, "1W": 7 * 86_400 } as const;
+/** Volume bar width per range, in seconds. */
+const BUCKET = { "1D": 3_600, "1W": 6 * 3_600 } as const;
 type Range = keyof typeof RANGES;
 
 /**
@@ -42,6 +44,19 @@ export function LineChart({ roundId, game, lockTs }: { roundId: number; game: nu
     }));
   }, [view, range]);
 
+  const volume = useMemo(() => {
+    if (!view) return [];
+    const from = Date.now() / 1000 - RANGES[range];
+    const size = BUCKET[range];
+    const buckets = new Map<number, number>();
+    for (const hour of view.volume) {
+      if (hour.t < from) continue;
+      const start = Math.floor(hour.t / size) * size;
+      buckets.set(start, (buckets.get(start) ?? 0) + hour.usd);
+    }
+    return [...buckets.entries()].map(([t, usd]) => ({ t, usd }));
+  }, [view, range]);
+
   if (error) return <p className="py-6 text-center text-xs text-mute">{error}</p>;
   if (!view) return <div className="h-40 animate-pulse rounded-xl bg-raised/40" />;
   const all = series.flatMap((side) => side.points);
@@ -57,11 +72,18 @@ export function LineChart({ roundId, game, lockTs }: { roundId: number; game: nu
   const lock = new Date(lockTs).getTime() / 1000;
   const reference = series[0]?.points ?? [];
   const at = hover === null ? null : reference[hover];
+  const size = BUCKET[range];
+  const peak = Math.max(1, ...volume.map((bucket) => bucket.usd));
+  const traded = volume.reduce((sum, bucket) => sum + bucket.usd, 0);
+  const atVolume = at ? (volume.find((bucket) => at.t >= bucket.t && at.t < bucket.t + size)?.usd ?? 0) : 0;
+  const volumeHeight = 44;
 
   return (
     <figure className="mt-1">
       <div className="mb-2 flex items-center justify-between">
-        <figcaption className="text-xs text-mute">Chance to win on Polymarket</figcaption>
+        <figcaption className="text-xs text-mute">
+          Chance to win on Polymarket · <span className="text-ink">{money(traded, { cents: false })}</span> traded {range === "1D" ? "today" : "this week"}
+        </figcaption>
         <div className="flex gap-1">
           {(Object.keys(RANGES) as Range[]).map((key) => (
             <button
@@ -121,12 +143,39 @@ export function LineChart({ roundId, game, lockTs }: { roundId: number; game: nu
           ))}
           {at ? <line x1={x(at.t)} x2={x(at.t)} y1={pad.top} y2={height - pad.bottom} stroke="rgb(var(--mute))" strokeOpacity={0.5} /> : null}
         </svg>
+        <svg viewBox={`0 0 ${width} ${volumeHeight}`} className="h-11 w-full" aria-label={`${money(traded, { cents: false })} traded`}>
+          {volume.map((bucket) => {
+            const left = x(Math.max(t0, bucket.t));
+            const right = x(Math.min(t1, bucket.t + size));
+            const barHeight = Math.max(1, (bucket.usd / peak) * (volumeHeight - 4));
+            const active = at !== null && at.t >= bucket.t && at.t < bucket.t + size;
+            return (
+              <rect
+                key={bucket.t}
+                x={left + 0.5}
+                y={volumeHeight - barHeight}
+                width={Math.max(1, right - left - 1)}
+                height={barHeight}
+                rx={1}
+                fill={active ? "rgb(var(--ink))" : "rgb(var(--mute))"}
+                fillOpacity={active ? 0.8 : 0.35}
+              />
+            );
+          })}
+          <text x={width - pad.right + 6} y={10} className="fill-mute text-[10px] tabular-nums">
+            {money(peak, { cents: false })}
+          </text>
+        </svg>
         {at ? (
           <div
             className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-lg border border-line bg-night/95 px-2.5 py-1.5 text-[11px] shadow-xl"
             style={{ left: `${Math.min(85, Math.max(15, (x(at.t) / width) * 100))}%` }}
           >
             <p className="text-mute">{new Date(at.t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}</p>
+            <p className="flex justify-between gap-3 tabular-nums text-mute">
+              <span>Traded{range === "1W" ? " (6h)" : " (1h)"}</span>
+              <b className="text-ink">{money(atVolume, { cents: false })}</b>
+            </p>
             {series.map((side) => {
               const point = side.points.reduce((best, item) => (Math.abs(item.t - at.t) < Math.abs(best.t - at.t) ? item : best), side.points[0]);
               return (

@@ -25,7 +25,7 @@ import { snapshotAudit } from "./holders";
 import { clientAddress, rateLimit, voterKey } from "./limits";
 import { roundDistribution } from "./payouts";
 import { pendingCarry } from "./carry";
-import { priceHistory } from "./polymarket/history";
+import { hourlyVolume, priceHistory } from "./polymarket/history";
 import { claimedRounds } from "./solana/treasury";
 import { solUsd } from "./prices";
 
@@ -78,15 +78,18 @@ export function createApp(): Hono {
     const sides = await prisma.proposal.findMany({ where: { roundId: id, game }, orderBy: { index: "asc" } });
     if (sides.length === 0) return c.json({ error: "unknown game" }, 404);
     try {
+      const [volume, histories] = await Promise.all([
+        hourlyVolume([...new Set(sides.map((side) => side.conditionId))]),
+        Promise.all(sides.map((side) => priceHistory(side.tokenId))),
+      ]);
       const view: LineHistoryView = {
         game,
-        sides: await Promise.all(
-          sides.map(async (side) => ({ index: side.index, team: side.team, teamColor: side.teamColor, points: await priceHistory(side.tokenId) })),
-        ),
+        volume,
+        sides: sides.map((side, position) => ({ index: side.index, team: side.team, teamColor: side.teamColor, points: histories[position] })),
       };
       return c.json(view);
     } catch {
-      return c.json({ error: "price history is unavailable right now" }, 502);
+      return c.json({ error: "line history is unavailable right now" }, 502);
     }
   });
 

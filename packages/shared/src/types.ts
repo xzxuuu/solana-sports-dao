@@ -287,4 +287,6 @@ export function pickScore(percent: number, price: number, result: SideResult | n
 export type LineHistoryView = {
   game: number;
   sides: { index: number; team: string; teamColor: string | null; points: { t: number; p: number }[] }[];
+  /** Dollars traded on the game per hour (unix seconds at the hour's start), over the last week. */
+  volume: { t: number; usd: number }[];
 };
