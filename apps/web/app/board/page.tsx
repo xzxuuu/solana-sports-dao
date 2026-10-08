@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { ballotMessage, groupGames, type Allocations, type GameView, type RoundView } from "@dao-bet/shared";
+import { SPORT_LABELS, ballotMessage, groupGames, type Allocations, type GameView, type RoundView, type SportCategory } from "@dao-bet/shared";
 import { burst } from "../../components/Confetti";
 import { CountUp } from "../../components/CountUp";
 import { useCountdown } from "../../components/Countdown";
@@ -75,6 +75,15 @@ export default function BoardPage() {
   const games = useMemo(() => (round ? groupGames(round.proposals) : []), [round]);
   // Busiest games first: where the money is, the market price is sharpest and the bet fills cleanest.
   const ranked = useMemo(() => [...games].sort((a, b) => b.volume - a.volume || a.gameStart.localeCompare(b.gameStart)), [games]);
+  const [sport, setSport] = useSportFilter();
+  const sports = useMemo(() => {
+    const counts = new Map<SportCategory, number>();
+    for (const game of ranked) counts.set(game.sport, (counts.get(game.sport) ?? 0) + 1);
+    return [...counts.entries()];
+  }, [ranked]);
+  // A remembered sport that isn't on today's slate falls back to everything.
+  const activeSport = sport && sports.some(([key]) => key === sport) ? sport : null;
+  const shown = activeSport ? ranked.filter((game) => game.sport === activeSport) : ranked;
   const projected = useMemo(() => (round ? projectCrowd(round, saved, mine, weight) : []), [round, saved, mine, weight]);
   const crowd = useMemo(() => new Map(projected.map((proposal) => [proposal.index, proposal.crowd])), [projected]);
   const total = totalPoints(mine);
@@ -256,12 +265,24 @@ export default function BoardPage() {
                 <h2 className="font-display text-xl font-black uppercase tracking-wide text-mute">Busiest first</h2>
                 <p className="text-xs text-mute">Ranked by dollars traded on Polymarket in the last 24 hours</p>
               </div>
+              {sports.length > 1 ? (
+                <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by sport">
+                  <SportChip active={activeSport === null} onClick={() => setSport(null)} count={ranked.length}>
+                    All
+                  </SportChip>
+                  {sports.map(([key, count]) => (
+                    <SportChip key={key} active={activeSport === key} onClick={() => setSport(key)} count={count}>
+                      {SPORT_LABELS[key]}
+                    </SportChip>
+                  ))}
+                </div>
+              ) : null}
               <div className="space-y-4">
-                {ranked.map((game, position) => (
+                {shown.map((game, position) => (
                   <div key={game.game} className="animate-rise" style={{ animationDelay: `${position * 60}ms` }}>
                     <GameCard
                       game={game}
-                      rank={position + 1}
+                      rank={ranked.indexOf(game) + 1}
                       roundId={round.roundId}
                       lockTs={round.endTs}
                       crowd={crowd}
@@ -514,3 +535,43 @@ function BoardSkeleton() {
   );
 }
 
+const SPORT_KEY = "lockroom:sport";
+
+/** The board's sport filter, remembered in this browser. Storage can be unavailable, so it's best-effort. */
+function useSportFilter(): [SportCategory | null, (sport: SportCategory | null) => void] {
+  const [sport, setSport] = useState<SportCategory | null>(null);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SPORT_KEY);
+      if (saved) setSport(saved as SportCategory);
+    } catch {
+      // Private mode or blocked storage: start from All.
+    }
+  }, []);
+  const choose = (next: SportCategory | null) => {
+    setSport(next);
+    try {
+      if (next) window.localStorage.setItem(SPORT_KEY, next);
+      else window.localStorage.removeItem(SPORT_KEY);
+    } catch {
+      // Not remembered; the filter still works for this visit.
+    }
+  };
+  return [sport, choose];
+}
+
+function SportChip({ active, count, onClick, children }: { active: boolean; count: number; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition ${
+        active ? "border-volt bg-volt/10 text-volt" : "border-line text-ink/80 hover:border-mute/60 hover:text-ink"
+      }`}
+    >
+      {children}
+      <span className={`text-xs tabular-nums ${active ? "text-volt/70" : "text-mute"}`}>{count}</span>
+    </button>
+  );
+}
