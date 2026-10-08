@@ -1,5 +1,5 @@
 import type { Proposal, Round, Sport } from "@prisma/client";
-import { MAX_GAMES, ORDER_LEAD_MINUTES, SPORT_CATEGORIES, buildBook, fillDecision, splitReturns } from "@dao-bet/shared";
+import { MAX_GAMES, ORDER_LEAD_MINUTES, buildBook, fillDecision, splitReturns } from "@dao-bet/shared";
 import { prisma } from "../db";
 import { config } from "../config";
 import { fetchCandidateGames, fetchPrices, fetchResults, sideResult, type CandidateGame } from "../polymarket/gamma";
@@ -148,14 +148,6 @@ export function pickAdditions(existing: Proposal[], candidates: CandidateGame[])
     counts.set(game.sport, (counts.get(game.sport) ?? 0) + 1);
     room -= 1;
   };
-  for (const sport of SPORT_CATEGORIES) {
-    for (const game of pool) {
-      if (room <= 0) break;
-      if (game.sport !== sport || taken.has(game.eventSlug)) continue;
-      if ((counts.get(sport) ?? 0) >= config.gamesPerSport) break;
-      take(game);
-    }
-  }
   for (const game of pool) {
     if (room <= 0) break;
     if (taken.has(game.eventSlug) || (counts.get(game.sport) ?? 0) >= MAX_PER_SPORT) continue;
@@ -164,8 +156,9 @@ export function pickAdditions(existing: Proposal[], candidates: CandidateGame[])
   return picked;
 }
 
-export function isBettable(game: Pick<CandidateGame, "liquidity" | "spread">): boolean {
-  return game.liquidity >= config.minLiquidityUsd && game.spread <= config.maxSpread;
+/** Deep enough to fill the bet, tight enough to fill it fairly, and busy enough that the price means something. */
+export function isBettable(game: Pick<CandidateGame, "liquidity" | "spread" | "volume">): boolean {
+  return game.liquidity >= config.minLiquidityUsd && game.spread <= config.maxSpread && game.volume >= config.minVolumeUsd;
 }
 
 /** Slates only grow. Indexes never move, so a saved ballot always means the same sides. */

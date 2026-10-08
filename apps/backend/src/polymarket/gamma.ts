@@ -1,17 +1,10 @@
-import { type SideResult, type SportCategory } from "@dao-bet/shared";
+import { categorizeSport, type SideResult, type SportCategory } from "@dao-bet/shared";
 import { config } from "../config";
 import { teamLogo } from "../logos";
 
-/** Leagues the slate draws from, in display priority. */
-const LEAGUES: { slug: string; sport: SportCategory }[] = [
-  { slug: "nfl", sport: "nfl" },
-  { slug: "mlb", sport: "mlb" },
-  { slug: "nba", sport: "nba" },
-  { slug: "epl", sport: "soccer" },
-  { slug: "ucl", sport: "soccer" },
-  { slug: "lal", sport: "soccer" },
-  { slug: "mls", sport: "soccer" },
-];
+/** How many pages of the busiest moneyline markets to scan each tick. */
+const SCAN_PAGES = 5;
+const PAGE_SIZE = 100;
 
 export type CandidateSide = {
   conditionId: string;
@@ -75,18 +68,23 @@ export type GammaMarket = {
 export type League = { slug: string; sport: SportCategory; name: string; tagId: string };
 
 const HOUR = 60 * 60 * 1000;
-let leagueCache: { at: number; leagues: League[] } | null = null;
+let leagueCache: { at: number; leagues: Map<string, League> } | null = null;
 const teamCache = new Map<string, { at: number; teams: GammaTeam[] }>();
 
-async function leagues(): Promise<League[]> {
+/** Every league Polymarket lists, by slug, for names and tags. */
+async function leagues(): Promise<Map<string, League>> {
   if (leagueCache && Date.now() - leagueCache.at < 6 * HOUR) return leagueCache.leagues;
   const sports = (await getJson("/sports")) as GammaSport[];
-  const bySlug = new Map(sports.map((sport) => [sport.sport ?? "", sport]));
-  const found = LEAGUES.flatMap((league) => {
-    const sport = bySlug.get(league.slug);
-    if (!sport?.primaryTagId) return [];
-    return [{ ...league, name: sport.name ?? league.slug.toUpperCase(), tagId: String(sport.primaryTagId) }];
-  });
+  const found = new Map<string, League>();
+  for (const sport of sports) {
+    if (!sport.sport) continue;
+    found.set(sport.sport, {
+      slug: sport.sport,
+      sport: categorizeSport(sport.sport),
+      name: sport.name ?? sport.sport.toUpperCase(),
+      tagId: String(sport.primaryTagId ?? ""),
+    });
+  }
   leagueCache = { at: Date.now(), leagues: found };
   return found;
 }
@@ -104,37 +102,57 @@ async function teams(league: string): Promise<GammaTeam[]> {
   return teamCache.get(league)?.teams ?? [];
 }
 
-/** Every open game in any tracked league that starts inside `[from, to)`. */
+/**
+ * Every open game, in any sport Polymarket lists, that starts inside
+ * `[from, to)`. One scan of the busiest moneyline markets covers every league;
+ * markets are grouped by the league prefix of their event slug.
+ */
 export async function fetchCandidateGames(from: Date, to: Date): Promise<CandidateGame[]> {
+  const markets: GammaMarket[] = [];
+  for (let page = 0; page < SCAN_PAGES; page += 1) {
+    // Game markets end at kickoff, so the end-date filter keeps the response to the slate's window.
+    const query = new URLSearchParams({
+      sports_market_types: "moneyline",
+      closed: "false",
+      limit: String(PAGE_SIZE),
+      offset: String(page * PAGE_SIZE),
+      order: "volume24hr",
+      ascending: "false",
+      end_date_min: new Date(from.getTime() - 6 * HOUR).toISOString(),
+      end_date_max: new Date(to.getTime() + 6 * HOUR).toISOString(),
+    });
+    const batch = (await getJson(`/markets?${query}`)) as GammaMarket[];
+    markets.push(...batch);
+    if (batch.length < PAGE_SIZE) break;
+  }
+  const byLeague = new Map<string, GammaMarket[]>();
+  for (const market of markets) {
+    const slug = leagueOf(market.events?.[0]?.slug);
+    if (slug) byLeague.set(slug, [...(byLeague.get(slug) ?? []), market]);
+  }
+  const known = await leagues();
   const games: CandidateGame[] = [];
-  for (const league of await leagues()) {
+  for (const [slug, leagueMarkets] of byLeague) {
+    const league = known.get(slug) ?? { slug, sport: categorizeSport(slug), name: slug.toUpperCase(), tagId: "" };
     try {
-      const found = await leagueGames(league, from, to);
+      const found = parseLeagueGames(league, leagueMarkets, await teams(slug), from, to);
       for (const game of found) {
-        for (const side of game.sides) Object.assign(side, await teamLogo(league.slug, side));
+        for (const side of game.sides) Object.assign(side, await teamLogo(slug, side));
       }
       games.push(...found);
     } catch (error) {
-      console.warn(`skipping ${league.slug} this tick`, error);
+      console.warn(`skipping ${slug} this tick`, error);
     }
   }
   return games;
 }
 
-async function leagueGames(league: League, from: Date, to: Date): Promise<CandidateGame[]> {
-  // Game markets end at kickoff, so the end-date filter keeps the response small.
-  const query = new URLSearchParams({
-    sports_market_types: "moneyline",
-    closed: "false",
-    tag_id: league.tagId,
-    limit: "300",
-    order: "gameStartTime",
-    ascending: "true",
-    end_date_min: new Date(from.getTime() - 6 * HOUR).toISOString(),
-    end_date_max: new Date(to.getTime() + 6 * HOUR).toISOString(),
-  });
-  const markets = (await getJson(`/markets?${query}`)) as GammaMarket[];
-  return parseLeagueGames(league, markets, await teams(league.slug), from, to);
+/** "nhl-edm-ana-2026-10-07" → "nhl"; "lol-wild-rift-a-b-2026-10-07" → "lol-wild-rift" when that league exists. */
+function leagueOf(eventSlug: string | undefined): string | null {
+  if (!eventSlug) return null;
+  const parts = eventSlug.split("-");
+  if (parts.length > 3 && `${parts[0]}-${parts[1]}-${parts[2]}` === "lol-wild-rift") return "lol-wild-rift";
+  return parts[0] || null;
 }
 
 /** Turn one league's moneyline markets into two-sided games starting inside `[from, to)`. */
@@ -154,10 +172,9 @@ export function parseLeagueGames(
 
   const games: CandidateGame[] = [];
   for (const [slug, eventMarkets] of byEvent) {
-    const game =
-      league.sport === "soccer"
-        ? soccerGame(league, slug, eventMarkets, roster)
-        : headToHeadGame(league, slug, eventMarkets, roster);
+    // Three-way leagues (soccer, and many others) list a yes/no "Will X win" market per side.
+    const threeWay = league.sport === "soccer" || eventMarkets.some((market) => /^Will .+ win\b/i.test(market.question ?? ""));
+    const game = threeWay ? soccerGame(league, slug, eventMarkets, roster) : headToHeadGame(league, slug, eventMarkets, roster);
     if (!game) continue;
     if (game.gameStart < from || game.gameStart >= to) continue;
     games.push(game);

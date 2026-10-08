@@ -11,7 +11,11 @@ enum Sport {
   nfl
   mlb
   nba
+  nhl
   soccer
+  college
+  esports
+  other
 }
 
 /// open: the form takes ballots. executed: bets are placed and waiting for

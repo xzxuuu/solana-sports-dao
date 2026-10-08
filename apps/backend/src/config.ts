@@ -35,11 +35,12 @@ export const config = {
   /** The form closes every day at this UTC hour. 16:00 UTC is noon in New York. */
   closeHourUtc: clampInt(process.env.ROUND_CLOSE_HOUR_UTC, 16, 0, 23),
   /** First pass takes this many games per sport, then the slate fills by trading volume. */
-  gamesPerSport: clampInt(process.env.GAMES_PER_SPORT, 2, 1, 8),
   /** A game only makes the slate if its thinnest market has this much order-book depth, so the bet can fill. */
   minLiquidityUsd: Number(process.env.MIN_LIQUIDITY_USD ?? 10_000),
   /** ...and a bid-ask spread no wider than this (0.05 = five cents). */
   maxSpread: Number(process.env.MAX_SPREAD ?? 0.05),
+  /** ...and at least this many dollars traded on it in the last 24 hours. */
+  minVolumeUsd: Number(process.env.MIN_VOLUME_USD ?? 5_000),
 
   /** Paper mode stands in for the on-chain treasury with these numbers. */
   paperTreasuryLamports: String(Math.round(Number(process.env.PAPER_TREASURY_SOL ?? 18.4) * SOL)),

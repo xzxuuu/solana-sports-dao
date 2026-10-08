@@ -51,35 +51,46 @@ describe("pickAdditions", () => {
   const existing = (games: CandidateGame[]) =>
     games.flatMap((entry) => [0, 1].map(() => ({ eventSlug: entry.eventSlug, sport: entry.sport }) as Proposal));
 
-  it("takes the busiest games per sport first, then fills by volume up to 8", () => {
+  it("takes the busiest games across every sport, up to 8, with no sport over 4", () => {
     const pool = [
-      ...Array.from({ length: 6 }, (_, index) => game("nfl", 1000 - index)),
-      game("nba", 5),
-      game("nba", 4),
-      game("nba", 3),
-      game("soccer", 2),
+      ...Array.from({ length: 6 }, (_, index) => game("esports", 900_000 - index)),
+      game("nhl", 250_000),
+      game("nba", 70_000),
+      game("soccer", 30_000),
+      game("college", 20_000),
+      game("nfl", 10_000),
+      game("other", 6_000),
     ];
     const picked = pickAdditions([], pool);
     assert.equal(picked.length, 8);
     const count = (sport: string) => picked.filter((entry) => entry.sport === sport).length;
-    assert.ok(count("nba") >= config.gamesPerSport);
-    assert.equal(count("soccer"), 1);
-    assert.ok(count("nfl") <= 4);
+    assert.equal(count("esports"), 4, "the busiest sport is capped");
+    assert.deepEqual(
+      picked.slice(4).map((entry) => entry.sport),
+      ["nhl", "nba", "soccer", "college"],
+      "then the next busiest games, whatever the sport",
+    );
+  });
+
+  it("leaves out games under the volume floor", () => {
+    const quiet = game("nba", config.minVolumeUsd - 1);
+    const busy = game("nba", config.minVolumeUsd);
+    assert.deepEqual(pickAdditions([], [quiet, busy]).map((entry) => entry.eventSlug), [busy.eventSlug]);
   });
 
   it("leaves out games too thin or too wide to take the bet, however busy", () => {
-    const thin = { ...game("nfl", 9_999), liquidity: config.minLiquidityUsd - 1 };
-    const wide = { ...game("nfl", 9_998), spread: config.maxSpread + 0.01 };
-    const fine = game("nfl", 1);
+    const thin = { ...game("nfl", 99_999), liquidity: config.minLiquidityUsd - 1 };
+    const wide = { ...game("nfl", 99_998), spread: config.maxSpread + 0.01 };
+    const fine = game("nfl", 10_000);
     assert.deepEqual(pickAdditions([], [thin, wide, fine]).map((entry) => entry.eventSlug), [fine.eventSlug]);
   });
 
   it("never re-adds a game already on the slate and respects the cap", () => {
-    const first = game("mlb", 10);
-    const pool = [first, game("mlb", 9)];
+    const first = game("mlb", 10_000);
+    const pool = [first, game("mlb", 9_000)];
     assert.deepEqual(pickAdditions(existing([first]), pool).map((entry) => entry.eventSlug), [pool[1].eventSlug]);
-    const full = Array.from({ length: 8 }, () => game("mlb", 1));
-    assert.deepEqual(pickAdditions(existing(full), [game("nfl", 100)]), []);
+    const full = Array.from({ length: 8 }, () => game("mlb", 10_000));
+    assert.deepEqual(pickAdditions(existing(full), [game("nfl", 100_000)]), []);
   });
 });
 
