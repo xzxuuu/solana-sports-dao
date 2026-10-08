@@ -4,12 +4,14 @@ import { useState } from "react";
 import { CONVICTION_FLOOR, MAX_FILLED_LINES, buildBook } from "@dao-bet/shared";
 import { TeamBadge } from "./TeamBadge";
 
+const ESPN = "https://a.espncdn.com/i/teamlogos";
+
 const TEAMS = [
-  { name: "Buccaneers", abbr: "TB", color: "#D50A0A", start: 40 },
-  { name: "Eagles", abbr: "PHI", color: "#0B8A8F", start: 30 },
-  { name: "Guardians", abbr: "CLE", color: "#E31937", start: 20 },
-  { name: "Dodgers", abbr: "LAD", color: "#1E6FD9", start: 10 },
-  { name: "Chiefs", abbr: "KC", color: "#E31837", start: 0 },
+  { name: "Buccaneers", abbr: "TB", color: "#D50A0A", start: 40, logo: `${ESPN}/nfl/500-dark/tb.png` },
+  { name: "Eagles", abbr: "PHI", color: "#0B8A8F", start: 30, logo: `${ESPN}/nfl/500-dark/phi.png` },
+  { name: "Guardians", abbr: "CLE", color: "#E31937", start: 20, logo: `${ESPN}/mlb/500-dark/cle.png` },
+  { name: "Dodgers", abbr: "LAD", color: "#1E6FD9", start: 10, logo: `${ESPN}/mlb/500-dark/lad.png` },
+  { name: "Chiefs", abbr: "KC", color: "#E31837", start: 0, logo: `${ESPN}/nfl/500-dark/kc.png` },
 ];
 
 /** Drag the crowd's numbers and watch the real `buildBook` rule redraw the ticket. */
@@ -31,7 +33,7 @@ export function RuleDemo() {
         <ul className="space-y-4">
           {TEAMS.map((team, index) => (
             <li key={team.name} className="flex items-center gap-3">
-              <TeamBadge logo={null} abbr={team.abbr} color={team.color} size="sm" />
+              <TeamBadge logo={team.logo} abbr={team.abbr} color={team.color} size="sm" />
               <div className="flex-1">
                 <div className="mb-1 flex items-baseline justify-between">
                   <span className="font-display text-xl font-black uppercase">{team.name}</span>

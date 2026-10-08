@@ -100,18 +100,18 @@ export function Ticket({
                   </div>
                   {line.status !== "preview" && line.status !== "pending" ? <Stamp status={line.status} /> : null}
                   <div className="text-right">
-                    <p className={`numeral text-xl leading-none ${line.status === "lost" || line.status === "skipped" ? "text-mute line-through decoration-loss/70" : ""}`}>{money(line.stakeUsd)}</p>
+                    <p className={`numeral text-xl leading-none ${line.status === "lost" || line.status === "skipped" ? "text-mute line-through decoration-loss/70" : ""}`}>{money(line.stakeUsd, { cents: false })}</p>
                     <p className="mt-1 text-xs tabular-nums text-volt">
                       {line.status === "lost" ? (
                         <span className="text-loss">lost</span>
                       ) : line.status === "skipped" ? (
                         <span className="text-mute">refunded</span>
                       ) : line.status === "won" || line.status === "void" ? (
-                        `paid ${money(line.payoutUsd)}`
+                        `paid ${money(line.payoutUsd, { cents: false })}`
                       ) : line.status === "pending" && !line.filled ? (
                         <span className="text-mute">buys at kickoff</span>
                       ) : (
-                        `wins ${money(line.winUsd)}`
+                        `wins ${money(line.winUsd, { cents: false })}`
                       )}
                     </p>
                   </div>
@@ -145,11 +145,11 @@ export function Ticket({
       <div className="flex items-center justify-between rounded-b-2xl border border-t-0 border-line bg-surface px-5 pb-5 pt-2">
         <div>
           <p className="eyebrow">{placed ? "Staked" : "On the line"}</p>
-          <p className="numeral text-2xl">{potUsd > 0 ? money(potUsd) : `${sol(round.dailyFeeLamports).toFixed(2)} SOL`}</p>
+          <p className="numeral text-2xl">{potUsd > 0 ? money(potUsd, { cents: false }) : `${sol(round.dailyFeeLamports).toFixed(2)} SOL`}</p>
         </div>
         <div className="text-right">
           <p className="eyebrow">{settled ? "Paid back" : "If every line hits"}</p>
-          <p className={`numeral text-2xl ${settled ? (paid >= potUsd ? "text-volt" : "text-loss") : "text-volt"}`}>{money(settled ? paid : maxWin)}</p>
+          <p className={`numeral text-2xl ${settled ? (paid >= potUsd ? "text-volt" : "text-loss") : "text-volt"}`}>{money(settled ? paid : maxWin, { cents: false })}</p>
         </div>
       </div>
     </div>

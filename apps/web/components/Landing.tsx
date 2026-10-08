@@ -189,16 +189,17 @@ function LockVisual({ active }: { active: boolean }) {
         <li key={line.abbr} className={`relative flex items-center gap-3 rounded-xl border px-3 py-2.5 ${line.locked ? "border-line bg-surface" : "border-line/50 text-mute"}`}>
           <TeamBadge logo={line.logo} abbr={line.abbr} color={line.color} size="sm" />
           <span className={`flex-1 font-display text-lg font-black uppercase ${line.locked ? "" : "line-through decoration-loss/70"}`}>{line.team}</span>
-          <span className={`numeral text-xl ${line.locked ? "text-flare" : ""}`}>{line.crowd}%</span>
-          {line.locked && on ? (
+          {line.locked ? (
             <span
-              className="absolute -right-2 -top-2 animate-stamp rounded-md border-2 border-volt bg-night px-2 py-0.5 font-display text-sm font-black uppercase tracking-widest text-volt"
+              className={`rounded-md border-2 border-volt px-1.5 py-0.5 font-display text-xs font-black uppercase tracking-widest text-volt ${on ? "animate-stamp" : "opacity-0"}`}
               style={{ animationDelay: `${300 + index * 350}ms` }}
             >
               Locked
             </span>
-          ) : null}
-          {!line.locked ? <span className="text-[11px]">under {CONVICTION_FLOOR}%</span> : null}
+          ) : (
+            <span className="text-[11px]">under {CONVICTION_FLOOR}%</span>
+          )}
+          <span className={`numeral w-12 text-right text-xl ${line.locked ? "text-flare" : ""}`}>{line.crowd}%</span>
         </li>
       ))}
     </ul>
@@ -214,14 +215,14 @@ function CollectVisual({ active }: { active: boolean }) {
     <div ref={ref} className="w-full max-w-sm">
       <div className="flex items-end justify-between">
         <div>
-          <p className="text-xs text-mute">This week, to holders</p>
+          <p className="text-xs text-mute">An example week, to holders</p>
           <p className="numeral text-5xl leading-none text-volt">{on ? <CountIn value={252} format={(n) => `+$${Math.round(n)}`} /> : "+$0"}</p>
         </div>
         <span className="chip border-volt/40 text-volt">USDC</span>
       </div>
       <div className="mt-5 flex h-24 items-end gap-2">
         {DAYS.map((value, index) => (
-          <div key={index} className="flex flex-1 flex-col items-center gap-1.5">
+          <div key={index} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
             <div
               className={`w-full rounded-t-md transition-[height] duration-1000 ease-out ${value > 0 ? "bg-volt" : "bg-line"}`}
               style={{ height: on ? `${Math.max(4, value)}%` : "4%", transitionDelay: `${index * 90}ms` }}

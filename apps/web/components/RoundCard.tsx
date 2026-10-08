@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { groupGames, type RoundView } from "@dao-bet/shared";
-import { money, shortDate, usdc } from "../lib/format";
+import { chance, kickoff, money, shortDate, usdc } from "../lib/format";
 import { Icon } from "./Icon";
 import { TeamBadge } from "./TeamBadge";
 import { Ticket } from "./Ticket";
@@ -20,7 +20,8 @@ export function RoundCard({ round }: { round: RoundView }) {
   const paid = usdc(round.payoutUsdc);
   const net = paid - stake;
   const status = STATUS[round.status];
-  const games = groupGames(round.proposals);
+  // Busiest first, the same order as the board.
+  const games = groupGames(round.proposals).sort((a, b) => b.volume - a.volume);
 
   return (
     <article className="panel overflow-hidden">
@@ -77,12 +78,20 @@ export function RoundCard({ round }: { round: RoundView }) {
                     <p className={`truncate font-display text-lg font-black uppercase leading-none ${side.result === "won" ? "text-volt" : side.result === "lost" ? "text-mute line-through decoration-loss/60" : ""}`}>
                       {side.team}
                     </p>
-                    <p className="text-xs tabular-nums text-mute">crowd {side.crowd.toFixed(0)}%</p>
+                    <p className="text-xs tabular-nums text-mute">
+                      {chance(side.price)} to win · room {side.crowd.toFixed(0)}%
+                    </p>
                   </div>
                 </div>
               ))}
-              <span className="order-2 text-[11px] font-medium text-mute">
-                {game.sides[0].result === null ? "pending" : game.sides.every((side) => side.result === "void") ? "push" : "final"}
+              <span className="order-2 text-center text-[11px] font-medium tabular-nums text-mute">
+                {game.sides[0].result !== null ? (
+                  game.sides.every((side) => side.result === "void") ? "push" : "final"
+                ) : new Date(game.gameStart).getTime() <= Date.now() ? (
+                  <span className="text-ice">live</span>
+                ) : (
+                  kickoff(game.gameStart).replace(/^(Today|Tomorrow) /, "")
+                )}
               </span>
             </li>
           ))}
