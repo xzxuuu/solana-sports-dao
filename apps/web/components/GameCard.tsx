@@ -53,25 +53,10 @@ export function GameCard({
         <span>
           <span className="font-semibold text-ink/80">{game.leagueName}</span> · {kickoff(game.gameStart)}
         </span>
-        <div className="flex shrink-0 items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setChart((open) => !open)}
-            aria-expanded={chart}
-            className={`flex items-center gap-1 font-medium hover:text-ice ${chart ? "text-ice" : ""}`}
-          >
-            Line <Icon name={chart ? "minus" : "plus"} className="h-3 w-3" />
-          </button>
-          <a href={game.polymarketUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-ice">
-            Market <Icon name="external" className="h-3 w-3" />
-          </a>
-        </div>
+        <a href={game.polymarketUrl} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 hover:text-ice">
+          Polymarket <Icon name="external" className="h-3 w-3" />
+        </a>
       </div>
-      {chart ? (
-        <div className="mt-3 rounded-xl border border-line/70 bg-night/40 p-3">
-          <LineChart roundId={roundId} game={game.game} lockTs={lockTs} />
-        </div>
-      ) : null}
 
       <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-stretch gap-2 sm:gap-3">
         <Side side={home} rival={away} crowd={crowd.get(home.index) ?? 0} active={selected === home.index} points={points[String(home.index)] ?? 0} locked={locked} onSelect={onSelect} align="left" />
@@ -82,6 +67,27 @@ export function GameCard({
       </div>
 
       <Lines home={home} away={away} crowd={crowd} pickers={pickers} />
+
+      <button
+        type="button"
+        onClick={() => setChart((open) => !open)}
+        aria-expanded={chart}
+        className={`mt-3 flex w-full items-center justify-between rounded-xl border px-3 py-2 text-sm font-medium transition ${
+          chart ? "border-ice/50 bg-ice/5 text-ice" : "border-line/70 text-ink/80 hover:border-ice/50 hover:text-ice"
+        }`}
+      >
+        <span className="flex items-center gap-2">
+          <Icon name="chart" className="h-4 w-4" />
+          How the line moved
+          <MoveHint home={home} away={away} />
+        </span>
+        <Icon name="chevron" className={`h-4 w-4 transition-transform ${chart ? "rotate-180" : ""}`} />
+      </button>
+      {chart ? (
+        <div className="mt-2 rounded-xl border border-line/70 bg-night/40 p-3">
+          <LineChart roundId={roundId} game={game.game} lockTs={lockTs} />
+        </div>
+      ) : null}
 
       {chosen && !locked ? (
         <div className="mt-4 flex flex-col items-center gap-3 border-t border-line pt-4 sm:flex-row sm:flex-wrap">
@@ -234,6 +240,19 @@ function Bar({ label, left, tone }: { label: string; left: number | null; tone: 
       </div>
       <span className={`text-right ${left !== null && left < 0.5 ? `font-semibold ${text}` : "text-mute"}`}>{leftPct === null ? "—" : `${100 - leftPct}%`}</span>
     </div>
+  );
+}
+
+/** The biggest move since the slate opened, so a shifting line is visible before anyone opens the chart. */
+function MoveHint({ home, away }: { home: ProposalView; away: ProposalView }) {
+  const mover = Math.abs(home.price - home.openPrice) >= Math.abs(away.price - away.openPrice) ? home : away;
+  const cents = Math.round((mover.price - mover.openPrice) * 100);
+  if (cents === 0) return null;
+  return (
+    <span className={`text-xs tabular-nums ${cents > 0 ? "text-volt" : "text-loss"}`}>
+      {mover.teamAbbr} {cents > 0 ? "▲" : "▼"}
+      {Math.abs(cents)}¢ since open
+    </span>
   );
 }
 
