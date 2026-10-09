@@ -5,19 +5,31 @@ import { ballotMessage, cardsDigest, nameMessage, readMessage } from "../src/ind
 describe("ballotMessage", () => {
   it("is the same card no matter how the picks are ordered, and drops zeros", () => {
     const signedAt = "2026-10-08T12:00:00.000Z";
-    const a = ballotMessage({ roundId: 7, allocations: { "6": 30, "0": 40, "3": 30, "5": 0 }, signedAt });
-    const b = ballotMessage({ roundId: 7, allocations: { "3": 30, "6": 30, "0": 40 }, signedAt });
+    const a = ballotMessage({ roundId: 7, allocations: { "6": 30, "0": 40, "3": 30, "5": 0 }, signedAt, site: "lockroom.example" });
+    const b = ballotMessage({ roundId: 7, allocations: { "3": 30, "6": 30, "0": 40 }, signedAt, site: "lockroom.example" });
     assert.equal(a, b);
-    assert.equal(a, "Lockroom card\nRound: 7\nPicks: 0=40,3=30,6=30\nSigned: 2026-10-08T12:00:00.000Z");
+    assert.equal(a, "Lockroom card\nSite: lockroom.example\nRound: 7\nPicks: 0=40,3=30,6=30\nSigned: 2026-10-08T12:00:00.000Z");
   });
 
   it("changes with the round, the picks, and the time", () => {
-    const base = { roundId: 7, allocations: { "0": 100 }, signedAt: "2026-10-08T12:00:00.000Z" };
+    const base = { roundId: 7, allocations: { "0": 100 }, signedAt: "2026-10-08T12:00:00.000Z", site: "lockroom.example" };
     const message = ballotMessage(base);
     assert.notEqual(message, ballotMessage({ ...base, roundId: 8 }));
     assert.notEqual(message, ballotMessage({ ...base, allocations: { "1": 100 } }));
     assert.notEqual(message, ballotMessage({ ...base, signedAt: "2026-10-08T12:00:01.000Z" }));
-    assert.notEqual(nameMessage({ name: "x", signedAt: base.signedAt }), message);
+    assert.notEqual(nameMessage({ name: "x", signedAt: base.signedAt, site: base.site }), message);
+  });
+
+  it("names its site, so a card signed on another site never matches ours", () => {
+    const signedAt = "2026-10-08T12:00:00.000Z";
+    assert.notEqual(
+      ballotMessage({ roundId: 7, allocations: { "0": 100 }, signedAt, site: "lockroom.example" }),
+      ballotMessage({ roundId: 7, allocations: { "0": 100 }, signedAt, site: "evil.example" }),
+    );
+    assert.notEqual(
+      nameMessage({ name: "Fox", signedAt, site: "lockroom.example" }),
+      nameMessage({ name: "Fox", signedAt, site: "evil.example" }),
+    );
   });
 });
 

@@ -21,14 +21,14 @@ export function cardsDigest(cards: SignedCard[]): Uint8Array {
  * index so the same card always produces the same message, and the timestamp
  * lets a newer card replace an older one but never the reverse.
  */
-export function ballotMessage(input: { roundId: number; allocations: Allocations; signedAt: string }): string {
+export function ballotMessage(input: { roundId: number; allocations: Allocations; signedAt: string; site: string }): string {
   const picks = Object.entries(input.allocations)
     .map(([index, points]) => [Number(index), points] as const)
     .filter(([, points]) => points > 0)
     .sort((a, b) => a[0] - b[0])
     .map(([index, points]) => `${index}=${points}`)
     .join(",");
-  return ["Lockroom card", `Round: ${input.roundId}`, `Picks: ${picks}`, `Signed: ${input.signedAt}`].join("\n");
+  return ["Lockroom card", `Site: ${input.site}`, `Round: ${input.roundId}`, `Picks: ${picks}`, `Signed: ${input.signedAt}`].join("\n");
 }
 
 /**
@@ -40,7 +40,7 @@ export function readMessage(input: { voter: string; signedAt: string; site: stri
   return ["Lockroom picks", `Site: ${input.site}`, `Wallet: ${input.voter}`, `Signed: ${input.signedAt}`].join("\n");
 }
 
-/** The text a wallet signs to change its leaderboard name. */
-export function nameMessage(input: { name: string; signedAt: string }): string {
-  return ["Lockroom name", `Name: ${input.name}`, `Signed: ${input.signedAt}`].join("\n");
+/** The text a wallet signs to change its leaderboard name. It names the site, like the others. */
+export function nameMessage(input: { name: string; signedAt: string; site: string }): string {
+  return ["Lockroom name", `Site: ${input.site}`, `Name: ${input.name}`, `Signed: ${input.signedAt}`].join("\n");
 }

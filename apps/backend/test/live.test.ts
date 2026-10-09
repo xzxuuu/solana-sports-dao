@@ -39,6 +39,14 @@ function fakeWorld() {
     sendQueue: [] as ("throw" | "stale" | "revert")[],
     /** Token ids whose order fills on Polymarket but whose reply is lost on the way back. */
     lostReplies: new Set<string>(),
+    /** Buys the wallet has filled, by token, as the public trades feed shows them. */
+    trades: new Map<string, number>(),
+    /** Tokens whose shares haven't settled on chain yet: the fill shows on the feed, not in the wallet. */
+    settling: new Set<string>(),
+    /** Token ids whose order never reaches the market (the request times out before it's matched). */
+    dropped: new Set<string>(),
+    /** The trades feed can't be read right now. */
+    feedDown: false,
     bridge: new Map<string, { status: string; fromAmountBaseUnit?: string }[]>(),
     keeperUsdc: 0n,
     chain: new Map<number, { status: Record<string, object>; payoutUsdc: bigint }>(),
@@ -46,17 +54,21 @@ function fakeWorld() {
   };
   let counter = 0;
   const io = {
+    solUsd: async () => 100,
     fetchPrices: async (ids: string[]) => new Map(ids.map((id) => [id, [world.prices.get(id) ?? 0.5, 1 - (world.prices.get(id) ?? 0.5)]])),
     collateralBalance: async () => world.collateral,
-    positionBalance: async (tokenId: string) => world.shares.get(tokenId) ?? 0n,
+    positionBalance: async (tokenId: string) => (world.settling.has(tokenId) ? 0n : world.shares.get(tokenId) ?? 0n),
+    ownFills: async (_conditionId: string, tokenId: string) => (world.feedDown ? null : world.trades.get(tokenId) ?? 0),
     // Every line trades at 50 cents, so each dollar buys two shares.
     placeOutcomeBuy: async (request: { tokenId: string; usdcAmount: number; limitPrice: number }) => {
       if (world.failingTokens.has(request.tokenId)) throw new OrderKilledError("no liquidity to fill");
+      if (world.dropped.has(request.tokenId)) throw new Error("timed out before the market saw the order");
       world.limits.push(request.limitPrice);
       const units = BigInt(Math.round(request.usdcAmount * 1e6));
       assert.ok(units <= world.collateral, "an order spent collateral the wallet doesn't have");
       world.collateral -= units;
       world.shares.set(request.tokenId, (world.shares.get(request.tokenId) ?? 0n) + units * 2n);
+      world.trades.set(request.tokenId, (world.trades.get(request.tokenId) ?? 0) + 1);
       world.orders.push({ tokenId: request.tokenId, units });
       if (world.lostReplies.has(request.tokenId)) throw new Error("socket hang up after the market matched");
       return { orderId: `order-${(counter += 1)}` };
@@ -359,6 +371,71 @@ describe("live follow-up", { skip, concurrency: false }, () => {
     assert.equal(world.orders.length, 1, "no second buy");
     assert.equal((await prisma.bet.findFirstOrThrow({ where: { roundId: 11 } })).orderId, "recovered");
     assert.equal((await execution(11)).stage, "ordered");
+  });
+
+  it("does not buy a line twice while its fill is still settling on chain", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(12, 10n * USDC, [{ share: 1, startsIn: SOON }]);
+    world.collateral = 10n * USDC;
+    world.settling.add("1200");
+    world.lostReplies.add("1200");
+    await live.liveFollowUp();
+    assert.equal(world.orders.length, 1);
+    // The shares aren't in the wallet yet, but the trades feed already shows the match.
+    world.lostReplies.clear();
+    await live.liveFollowUp();
+    assert.equal(world.orders.length, 1, "no second buy while the feed shows the fill");
+    assert.equal((await prisma.bet.findFirstOrThrow({ where: { roundId: 12 } })).orderId, "recovered");
+  });
+
+  it("waits, without buying, while the feed can't be read", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(14, 10n * USDC, [{ share: 1, startsIn: SOON }]);
+    world.collateral = 10n * USDC;
+    world.settling.add("1400");
+    world.lostReplies.add("1400");
+    await live.liveFollowUp();
+    world.lostReplies.clear();
+    world.feedDown = true;
+    await live.liveFollowUp();
+    assert.equal(world.orders.length, 1, "an unreadable feed is not a reason to buy again");
+    assert.equal((await prisma.bet.findFirstOrThrow({ where: { roundId: 14 } })).orderId, "placing");
+    world.feedDown = false;
+    await live.liveFollowUp();
+    assert.equal((await prisma.bet.findFirstOrThrow({ where: { roundId: 14 } })).orderId, "recovered");
+    assert.equal(world.orders.length, 1);
+  });
+
+  it("sends a line again only after the feed has had time to show nothing", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(13, 10n * USDC, [{ share: 1, startsIn: SOON }]);
+    world.collateral = 10n * USDC;
+    world.dropped.add("1300");
+    await live.liveFollowUp();
+    assert.equal(world.orders.length, 0);
+    await live.liveFollowUp();
+    assert.equal(world.orders.length, 0, "still inside the recheck window");
+    await prisma.bet.updateMany({ where: { roundId: 13 }, data: { placedAt: new Date(Date.now() - 10 * 60_000) } });
+    world.dropped.clear();
+    await live.liveFollowUp();
+    assert.equal(world.orders.length, 1, "the order that never matched is sent again");
+  });
+
+  it("records a partly funded day's stakes at what the wallet actually set aside", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(15, 10n * USDC, [
+      { share: 0.5, startsIn: SOON },
+      { share: 0.5, startsIn: SOON },
+    ]);
+    // Only $6 of the $10 bridge landed.
+    world.collateral = 6n * USDC;
+    await live.liveFollowUp();
+    const bets = await prisma.bet.findMany({ where: { roundId: 15 }, orderBy: { proposalIndex: "asc" } });
+    assert.deepEqual(bets.map((bet) => bet.stakeUsdc), ["3000000", "3000000"]);
   });
 
   it("never spends winnings another round is still withdrawing", async () => {

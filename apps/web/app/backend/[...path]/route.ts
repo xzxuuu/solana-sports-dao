@@ -16,6 +16,11 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   const headers = new Headers({ accept: request.headers.get("accept") ?? "application/json" });
   const type = request.headers.get("content-type");
   if (type) headers.set("content-type", type);
+  // A wallet's read proof, sent in headers so it never sits in a URL.
+  for (const name of ["x-lockroom-read-at", "x-lockroom-read-signature", "x-lockroom-read-site"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
   const secret = process.env.PROXY_SECRET;
   if (secret) {
     headers.set("x-lockroom-proxy", secret);

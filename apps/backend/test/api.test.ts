@@ -47,12 +47,12 @@ describe("api", { skip, concurrency: false }, () => {
 
   let caller = 0;
   /** Each call looks like a different client so the address backstop never trips by accident. */
-  const call = async (path: string, body?: unknown, ip = `10.0.${caller >> 8}.${(caller += 1) & 255}`) => {
+  const call = async (path: string, body?: unknown, ip = `10.0.${caller >> 8}.${(caller += 1) & 255}`, headers: Record<string, string> = {}) => {
     const response = await app.request(
       path,
       body === undefined
-        ? { headers: { "x-forwarded-for": ip } }
-        : { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json", "x-forwarded-for": ip } },
+        ? { headers: { "x-forwarded-for": ip, ...headers } }
+        : { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json", "x-forwarded-for": ip, ...headers } },
     );
     return { status: response.status, json: (await response.json()) as any };
   };
@@ -383,12 +383,12 @@ describe("api", { skip, concurrency: false }, () => {
     const wallet = Keypair.generate();
     const allocations = { "0": 100 };
     const signedAt = new Date().toISOString();
-    const signature = Buffer.from(ed25519.sign(new TextEncoder().encode(ballotMessage({ roundId: 1, allocations, signedAt })), wallet.secretKey.slice(0, 32))).toString("base64");
-    const saved = await call("/ballot", { voter: wallet.publicKey.toBase58(), allocations, signedAt, signature });
+    const signature = Buffer.from(ed25519.sign(new TextEncoder().encode(ballotMessage({ roundId: 1, allocations, signedAt, site: SITE })), wallet.secretKey.slice(0, 32))).toString("base64");
+    const saved = await call("/ballot", { voter: wallet.publicKey.toBase58(), allocations, signedAt, site: SITE, signature });
     assert.equal(saved.status, 200);
     assert.equal((await call(`/ballot?voter=${wallet.publicKey.toBase58()}`)).json.weight, "1");
     // A bad signature is still refused.
-    const forged = await call("/ballot", { voter: Keypair.generate().publicKey.toBase58(), allocations, signedAt, signature });
+    const forged = await call("/ballot", { voter: Keypair.generate().publicKey.toBase58(), allocations, signedAt, site: SITE, signature });
     assert.equal(forged.status, 401);
   });
 
@@ -401,33 +401,46 @@ describe("api", { skip, concurrency: false }, () => {
     const signedAt = new Date().toISOString();
     const sign = (keys: Keypair, at: string, site = SITE) =>
       Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt: at, site })), keys.secretKey.slice(0, 32))).toString("base64");
-    await call("/ballot", { voter, allocations, signedAt, signature: Buffer.from(ed25519.sign(new TextEncoder().encode(ballotMessage({ roundId: 1, allocations, signedAt })), wallet.secretKey.slice(0, 32))).toString("base64") });
-    const query = (extra?: { signedAt: string; signature: string }) => `?${new URLSearchParams({ voter, site: SITE, ...(extra ?? {}) }).toString()}`;
+    await call("/ballot", { voter, allocations, signedAt, site: SITE, signature: Buffer.from(ed25519.sign(new TextEncoder().encode(ballotMessage({ roundId: 1, allocations, signedAt, site: SITE })), wallet.secretKey.slice(0, 32))).toString("base64") });
+    const query = `?${new URLSearchParams({ voter }).toString()}`;
+    // A read proof travels in headers, the way the web app sends it.
+    const proofHeaders = (proof: { signedAt: string; signature: string; site?: string }) => ({
+      "x-lockroom-read-at": proof.signedAt,
+      "x-lockroom-read-signature": proof.signature,
+      "x-lockroom-read-site": proof.site ?? SITE,
+    });
 
     // Picks stay private while the day is open: no signature, a stranger's signature, or a stale one all see nothing.
-    assert.equal((await call(`/ballot${query()}`)).json.allocations, null);
-    assert.equal((await call(`/me${query()}`)).json.rounds[0].picks, null);
+    assert.equal((await call(`/ballot${query}`)).json.allocations, null);
+    assert.equal((await call(`/me${query}`)).json.rounds[0].picks, null);
     const stranger = Keypair.generate();
     const forged = { signedAt, signature: Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt, site: SITE })), stranger.secretKey.slice(0, 32))).toString("base64") };
-    assert.equal((await call(`/ballot${query(forged)}`)).json.allocations, null);
+    assert.equal((await call(`/ballot${query}`, undefined, undefined, proofHeaders(forged))).json.allocations, null);
     const old = new Date(Date.now() - 2 * 24 * HOUR).toISOString();
-    assert.equal((await call(`/ballot${query({ signedAt: old, signature: sign(wallet, old) })}`)).json.allocations, null);
+    assert.equal((await call(`/ballot${query}`, undefined, undefined, proofHeaders({ signedAt: old, signature: sign(wallet, old) }))).json.allocations, null);
 
     // The wallet's own signed read shows its picks.
     const mine = { signedAt, signature: sign(wallet, signedAt) };
-    assert.deepEqual((await call(`/ballot${query(mine)}`)).json.allocations, allocations);
+    assert.deepEqual((await call(`/ballot${query}`, undefined, undefined, proofHeaders(mine))).json.allocations, allocations);
     // A proof signed for another site is refused, even though the wallet really signed it.
     const elsewhere = sign(wallet, signedAt, "evil.example");
-    const onOtherSite = new URLSearchParams({ voter, site: "evil.example", signedAt, signature: elsewhere });
-    assert.equal((await call(`/ballot?${onOtherSite}`)).json.allocations, null, "a proof for another site is refused");
-    assert.equal((await call(`/me${query(mine)}`)).json.rounds[0].picks.length, 1);
+    const onOtherSite = proofHeaders({ signedAt, signature: elsewhere, site: "evil.example" });
+    assert.equal((await call(`/ballot${query}`, undefined, undefined, onOtherSite)).json.allocations, null, "a proof for another site is refused");
+    assert.equal((await call(`/me${query}`, undefined, undefined, proofHeaders(mine))).json.rounds[0].picks.length, 1);
 
     // Practice browsers keep their secret id and see their own picks as before.
     assert.deepEqual((await call(`/ballot?voter=${A}`)).json.allocations, { "0": 100 });
 
     // Once the day locks, its picks are public like the cards.
     await prisma.round.update({ where: { id: 1 }, data: { status: "executed" } });
-    assert.equal((await call(`/me${query()}`)).json.rounds[0].picks.length, 1);
+    assert.equal((await call(`/me${query}`)).json.rounds[0].picks.length, 1);
+  });
+
+  it("limits how often one visitor can ask the chain for claims", async () => {
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 61; attempt += 1) statuses.push((await call("/claim", undefined, "203.0.113.99")).status);
+    assert.equal(statuses.filter((status) => status === 200).length, 60);
+    assert.equal(statuses.at(-1), 429);
   });
 
   it("limits request size and write rate", async () => {
@@ -475,7 +488,8 @@ describe("api", { skip, concurrency: false }, () => {
       voter: keypair.publicKey.toBase58(),
       allocations,
       signedAt,
-      signature: sign(keypair, ballotMessage({ roundId, allocations, signedAt })),
+      site: SITE,
+      signature: sign(keypair, ballotMessage({ roundId, allocations, signedAt, site: SITE })),
     });
 
     async function seedSnapshot() {
@@ -521,6 +535,16 @@ describe("api", { skip, concurrency: false }, () => {
       assert.equal(statuses.at(-1), 429);
     });
 
+    it("refuses a card or a rename signed for a site we don't serve", async () => {
+      await seedSnapshot();
+      const signedAt = new Date().toISOString();
+      const allocations = { "0": 100 };
+      const card = { voter: whale.publicKey.toBase58(), allocations, signedAt, site: "evil.example", signature: sign(whale, ballotMessage({ roundId: 1, allocations, signedAt, site: "evil.example" })) };
+      assert.equal((await call("/ballot", card)).status, 401, "a card signed on another site");
+      const rename = { voter: whale.publicKey.toBase58(), name: "Fox", signedAt, site: "evil.example", signature: sign(whale, nameMessage({ name: "Fox", signedAt, site: "evil.example" })) };
+      assert.equal((await call("/voter/name", rename)).status, 401, "a rename signed on another site");
+    });
+
     it("never lets an older signature overwrite a newer card", async () => {
       await seedSnapshot();
       const older = card(whale, { "0": 100 }, new Date(Date.now() - 60_000).toISOString());
@@ -531,8 +555,8 @@ describe("api", { skip, concurrency: false }, () => {
       const at = new Date().toISOString();
       const voter = whale.publicKey.toBase58();
       const signature = Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt: at, site: SITE })), whale.secretKey.slice(0, 32))).toString("base64");
-      const params = new URLSearchParams({ voter, site: SITE, signedAt: at, signature });
-      assert.deepEqual((await call(`/ballot?${params}`)).json.allocations, { "2": 100 });
+      const proof = { "x-lockroom-read-at": at, "x-lockroom-read-signature": signature, "x-lockroom-read-site": SITE };
+      assert.deepEqual((await call(`/ballot?voter=${voter}`, undefined, undefined, proof)).json.allocations, { "2": 100 });
     });
 
     it("weighs each card by snapshot balance and publishes every card after the lock", async () => {
@@ -562,7 +586,7 @@ describe("api", { skip, concurrency: false }, () => {
       const wallet = whale.publicKey.toBase58();
       assert.equal((await call("/voter/name", { voter: wallet, name: "Big Fish" })).status, 401);
       const signedAt = new Date().toISOString();
-      const signed = { voter: wallet, name: "Big Fish", signedAt, signature: sign(whale, nameMessage({ name: "Big Fish", signedAt })) };
+      const signed = { voter: wallet, name: "Big Fish", signedAt, site: SITE, signature: sign(whale, nameMessage({ name: "Big Fish", signedAt, site: SITE })) };
       assert.equal((await call("/voter/name", signed)).status, 200);
       assert.equal((await call("/voter/name", { ...signed, name: "Other Name" })).status, 401);
     });
@@ -604,7 +628,8 @@ describe("api", { skip, concurrency: false }, () => {
         voter: keypair.publicKey.toBase58(),
         allocations,
         signedAt,
-        signature: sign(keypair, ballotMessage({ roundId: 1, allocations, signedAt })),
+        site: SITE,
+        signature: sign(keypair, ballotMessage({ roundId: 1, allocations, signedAt, site: SITE })),
       });
     };
     const balances = (entries: [Keypair, bigint][]) => async () => new Map(entries.map(([keypair, amount]) => [keypair.publicKey.toBase58(), amount]));

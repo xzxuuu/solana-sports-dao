@@ -167,6 +167,8 @@ model Bet {
   status        BetStatus @default(pending)
   payoutUsdc    String    @default("0")
   orderId       String?
+  /** When the order was sent. A line that sent one and has no fill shows up on the trades feed in seconds. */
+  placedAt      DateTime?
   redeemTx      String?
 
   @@unique([roundId, proposalIndex])

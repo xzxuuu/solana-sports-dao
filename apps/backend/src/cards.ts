@@ -71,6 +71,11 @@ export function verifySigned(
   return ok ? at : "That signature doesn't match this wallet.";
 }
 
+/** Whether a site named in a signed message is one we serve. Signatures are only honored for those. */
+export function isOurSite(site: unknown): site is string {
+  return typeof site === "string" && config.siteHosts.includes(site);
+}
+
 /** Check a wallet's signed card. Returns the signing time and the exact message, or what's wrong. */
 export function verifyCard(
   wallet: string,
@@ -78,9 +83,11 @@ export function verifyCard(
   lines: CardLine[],
   signedAt: unknown,
   signature: unknown,
+  site: unknown,
 ): { at: Date; message: string; signature: string } | string {
   if (typeof signedAt !== "string") return "Sign the card with your wallet.";
-  const message = ballotMessage({ roundId, allocations: linesToAllocations(lines), signedAt });
+  if (!isOurSite(site)) return "Sign the card on the Lockroom site.";
+  const message = ballotMessage({ roundId, allocations: linesToAllocations(lines), signedAt, site });
   const at = verifySigned(wallet, message, signedAt, signature);
   return typeof at === "string" ? at : { at, message, signature: String(signature) };
 }
@@ -91,13 +98,14 @@ export function verifyCard(
  */
 export function mayReadPicks(voter: string, signedAt: unknown, signature: unknown, site: unknown): boolean {
   if (!isPubkey(voter)) return true;
-  if (typeof site !== "string" || !config.siteHosts.includes(site)) return false;
+  if (!isOurSite(site)) return false;
   return verifySigned(voter, readMessage({ voter, signedAt: String(signedAt), site }), signedAt, signature, READ_WINDOW_MS) instanceof Date;
 }
 
-export function verifyName(wallet: string, name: string, signedAt: unknown, signature: unknown) {
+export function verifyName(wallet: string, name: string, signedAt: unknown, signature: unknown, site: unknown) {
   if (typeof signedAt !== "string") return verifySigned(wallet, "", signedAt, signature);
-  return verifySigned(wallet, nameMessage({ name, signedAt }), signedAt, signature);
+  if (!isOurSite(site)) return "Sign the name on the Lockroom site.";
+  return verifySigned(wallet, nameMessage({ name, signedAt, site }), signedAt, signature);
 }
 
 /**

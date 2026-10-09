@@ -254,7 +254,7 @@ describe("live keeper on a local validator", { skip, concurrency: false, timeout
         const allocations = { [String(position)]: 100 };
         const signedAt = new Date().toISOString();
         const signature = Buffer.from(
-          ed25519.sign(new TextEncoder().encode(ballotMessage({ roundId: 2, allocations, signedAt })), voter.secretKey.slice(0, 32)),
+          ed25519.sign(new TextEncoder().encode(ballotMessage({ roundId: 2, allocations, signedAt, site: "localhost:3000" })), voter.secretKey.slice(0, 32)),
         ).toString("base64");
         const response = await app.request("/ballot", {
           method: "POST",

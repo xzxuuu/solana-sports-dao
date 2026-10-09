@@ -119,17 +119,30 @@ async function maintainOpenRound(): Promise<void> {
 }
 
 async function refreshPrices(proposals: Proposal[], candidates: CandidateGame[]): Promise<void> {
-  const bySide = new Map<string, { price: number; volume: number }>();
-  for (const game of candidates) {
-    for (const side of game.sides) bySide.set(`${side.conditionId}:${side.outcomeIndex}`, { price: side.price, volume: game.volume });
-  }
   await Promise.all(
     proposals.flatMap((proposal) => {
-      const fresh = bySide.get(`${proposal.conditionId}:${proposal.outcomeIndex}`);
-      if (!fresh || (fresh.price === proposal.price && fresh.volume === proposal.volume)) return [];
-      return [prisma.proposal.update({ where: { id: proposal.id }, data: { price: fresh.price, volume: fresh.volume } })];
+      const data = proposalUpdate(proposal, candidates);
+      return data ? [prisma.proposal.update({ where: { id: proposal.id }, data })] : [];
     }),
   );
+}
+
+/**
+ * What changed on Polymarket for one proposal since it joined the slate: its
+ * price, its volume, or its kickoff (a postponement moves it). Null when nothing did.
+ */
+export function proposalUpdate(proposal: Pick<Proposal, "conditionId" | "outcomeIndex" | "eventSlug" | "price" | "volume" | "gameStart">, candidates: CandidateGame[]) {
+  const side = candidates.flatMap((game) => game.sides.map((entry) => ({ entry, game }))).find(
+    ({ entry }) => entry.conditionId === proposal.conditionId && entry.outcomeIndex === proposal.outcomeIndex,
+  );
+  const data: { price?: number; volume?: number; gameStart?: Date } = {};
+  if (side && (side.entry.price !== proposal.price || side.game.volume !== proposal.volume)) {
+    data.price = side.entry.price;
+    data.volume = side.game.volume;
+  }
+  const kickoff = candidates.find((game) => game.eventSlug === proposal.eventSlug)?.gameStart;
+  if (kickoff && kickoff.getTime() !== proposal.gameStart.getTime()) data.gameStart = kickoff;
+  return Object.keys(data).length > 0 ? data : null;
 }
 
 /**
@@ -352,8 +365,11 @@ async function resolveResults(): Promise<void> {
     const results = await fetchResults(due.map((proposal) => proposal.conditionId));
     const updates = due.flatMap((proposal) => {
       const found = results.get(proposal.conditionId);
-      // A game that never resolves within a week is treated as void.
-      const stale = proposal.gameStart.getTime() < now - 7 * DAY;
+      // Paper treats a game that never resolves within a week as void. Live never does: its refunds are only
+      // booked from a market that really resolved, so an overdue line waits for the chain (and is logged).
+      const overdue = proposal.gameStart.getTime() < now - 7 * DAY;
+      if (!found && overdue && config.executionMode === "live") console.warn(`live line ${proposal.id} is a week past its game with no result yet`);
+      const stale = overdue && config.executionMode === "paper";
       if (!found && !stale) return [];
       const result = found ? sideResult(found, proposal.outcomeIndex) : "void";
       return [prisma.proposal.update({ where: { id: proposal.id }, data: { result } })];

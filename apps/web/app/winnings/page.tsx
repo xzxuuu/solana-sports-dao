@@ -112,10 +112,11 @@ function NameEditor({ name, onRenamed }: { name: string; onRenamed: (name: strin
       const name = cleanNickname(draft);
       if (!name) throw new Error("Use 2 to 24 letters, numbers, or spaces.");
       // A wallet's address is public, so renaming it takes that wallet's signature.
-      let signed: { signedAt: string; signature: string } | undefined;
+      let signed: { signedAt: string; signature: string; site: string } | undefined;
       if (isWallet) {
         const signedAt = new Date().toISOString();
-        signed = { signedAt, signature: await signText(signMessage, nameMessage({ name, signedAt })) };
+        const site = window.location.host;
+        signed = { signedAt, signature: await signText(signMessage, nameMessage({ name, signedAt, site })), site };
       }
       const result = await api.rename(voter, name, signed);
       onRenamed(result.name);

@@ -19,11 +19,12 @@ import { prisma } from "./db";
 import { config } from "./config";
 import { exactTally } from "./cards";
 import { roundDistribution } from "./payouts";
-import { lamportsToUsdc, solUsd } from "./prices";
+import { currentSolUsd, lamportsToUsdc } from "./prices";
 import { createDepositAddresses, createWithdrawAddresses, bridgeStatus } from "./polymarket/bridge";
 import { fetchPrices } from "./polymarket/gamma";
 import { OrderKilledError, placeOutcomeBuy } from "./polymarket/clob";
 import { TransferReverted, collateralBalance, positionBalance, sendSigned, signCollateralTransfer } from "./polymarket/polygon";
+import { ownFills } from "./polymarket/fills";
 import { redeemWinningShares } from "./polymarket/redeem";
 import { openHolderSnapshot, takeClosingCheck, takeDueChecks } from "./holders";
 import { claimCarry } from "./carry";
@@ -87,6 +88,8 @@ async function publishSnapshotRoot(roundId: number): Promise<void> {
 }
 
 export async function executeLiveBook(round: Round & { proposals: Proposal[] }): Promise<void> {
+  // Read the price before the chain moves: if the feed is down the close waits a tick, rather than executing the day on a guess.
+  const usd = await io.solUsd();
   const existing = await fetchOnChainRound(round.id);
   if (!existing) throw new Error(`round ${round.id} was never opened on chain`);
   let onChain = existing;
@@ -111,7 +114,6 @@ export async function executeLiveBook(round: Round & { proposals: Proposal[] }):
     await prisma.round.update({ where: { id: round.id }, data: { status: "cancelled" } });
     return;
   }
-  const usd = await solUsd();
   const stake = BigInt(onChain.stakeLamports.toString());
   const lines = onChain.book.slice(0, onChain.bookLen);
   const byIndex = new Map(round.proposals.map((proposal) => [proposal.index, proposal]));
@@ -157,9 +159,11 @@ async function postTally(roundId: number, proposalCount: number): Promise<void> 
 
 /** Everything the follow-up touches outside the database. Tests swap these for fakes. */
 const io = {
+  solUsd: currentSolUsd,
   fetchPrices,
   collateralBalance,
   positionBalance,
+  ownFills,
   placeOutcomeBuy,
   redeemWinningShares,
   createWithdrawAddresses,
@@ -224,6 +228,8 @@ function betAmount(budget: bigint, bet: Bet): bigint {
 }
 
 const PLACING = "placing";
+/** A line that sent an order waits this long on the trades feed before it may be sent again, so a fill that's still matching isn't bought twice. */
+const PLACING_RECHECK_MS = 3 * 60_000;
 
 /**
  * Collateral already spoken for by other live rounds. A round's unspent budget
@@ -283,6 +289,12 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
     held = budget;
     // Fixed once, so lines bought hours apart all split the same amount.
     await prisma.execution.update({ where: { roundId: round.id }, data: { budgetUsdc: budget.toString(), heldUsdc: held.toString() } });
+    // Partly funded: each line's stake is what the wallet actually set aside for it, not the planned amount.
+    if (budget < expected) {
+      for (const bet of round.bets) {
+        await prisma.bet.update({ where: { id: bet.id }, data: { stakeUsdc: betAmount(budget, bet).toString() } });
+      }
+    }
   }
 
   const now = Date.now();
@@ -297,14 +309,28 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
   let failure: unknown = null;
   for (const { bet, proposal } of lines) {
     const amount = betAmount(budget, bet);
-    // A crash between sending an order and saving its id: if the shares are there, it filled.
-    if (bet.orderId === PLACING && (await io.positionBalance(proposal.tokenId)) > 0n) {
-      held -= amount;
-      await prisma.$transaction([
-        prisma.bet.update({ where: { id: bet.id }, data: { orderId: "recovered" } }),
-        prisma.execution.update({ where: { roundId: round.id }, data: { heldUsdc: held.toString() } }),
-      ]);
-      continue;
+    if (bet.orderId === PLACING) {
+      // An order was sent but its reply was lost. Shares show once they settle on chain; the trades feed shows the match sooner.
+      const shares = await io.positionBalance(proposal.tokenId);
+      const fills = shares > 0n ? 1 : await io.ownFills(proposal.conditionId, proposal.tokenId);
+      // The feed can't be read: don't guess, and don't send a second order.
+      if (fills === null) {
+        waiting = true;
+        continue;
+      }
+      if (fills > 0) {
+        held -= amount;
+        await prisma.$transaction([
+          prisma.bet.update({ where: { id: bet.id }, data: { orderId: "recovered" } }),
+          prisma.execution.update({ where: { roundId: round.id }, data: { heldUsdc: held.toString() } }),
+        ]);
+        continue;
+      }
+      // Nothing matched yet. Give the feed time to show a match before the line can be sent again.
+      if (bet.placedAt !== null && Date.now() - bet.placedAt.getTime() < PLACING_RECHECK_MS) {
+        waiting = true;
+        continue;
+      }
     }
     const price = prices.get(proposal.conditionId)?.[proposal.outcomeIndex] ?? null;
     const decision = fillDecision({ now, gameStart: proposal.gameStart.getTime(), lockPrice: proposal.price, price });
@@ -314,10 +340,10 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
     }
     if (decision.action === "skip") {
       // Never bought, so its share of the budget stays held and rides back with the withdrawal.
-      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: decision.reason, status: "skipped", payoutUsdc: bet.stakeUsdc } });
+      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: decision.reason, status: "skipped", payoutUsdc: amount.toString() } });
       continue;
     }
-    await prisma.bet.update({ where: { id: bet.id }, data: { orderId: PLACING } });
+    await prisma.bet.update({ where: { id: bet.id }, data: { orderId: PLACING, placedAt: new Date() } });
     try {
       const order = await io.placeOutcomeBuy({
         conditionId: proposal.conditionId,

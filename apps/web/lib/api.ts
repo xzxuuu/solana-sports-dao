@@ -33,19 +33,20 @@ const q = encodeURIComponent;
 /** A wallet's signed read of its own open picks, valid for a day, and the site it was signed on. */
 export type ReadAuth = { signedAt: string; signature: string; site: string };
 
-function withRead(voter: string, auth?: ReadAuth): string {
-  return new URLSearchParams({ voter, ...(auth ?? {}) }).toString();
+/** The read proof goes in headers, so the signature never shows up in a URL, a log, or a referrer. */
+function readHeaders(auth?: ReadAuth): Record<string, string> {
+  return auth ? { "x-lockroom-read-at": auth.signedAt, "x-lockroom-read-signature": auth.signature, "x-lockroom-read-site": auth.site } : {};
 }
 
 export const api = {
   currentRound: () => request<RoundView | null>("/rounds/current"),
   rounds: (limit = 14) => request<RoundView[]>(`/rounds?limit=${limit}`),
-  ballot: (voter: string, auth?: ReadAuth) => request<BallotView>(`/ballot?${withRead(voter, auth)}`),
+  ballot: (voter: string, auth?: ReadAuth) => request<BallotView>(`/ballot?${new URLSearchParams({ voter })}`, { headers: readHeaders(auth) }),
   /** Wallet voters pass the signature over `ballotMessage`; practice voters pass nothing. */
   saveBallot: (voter: string, allocations: Allocations, signed?: Signed) => post<RoundView>("/ballot", { voter, allocations, ...signed }),
   rename: (voter: string, name: string, signed?: Signed) => post<{ name: string }>("/voter/name", { voter, name, ...signed }),
   leaderboard: (voter: string) => request<{ rows: LeaderRow[]; you: LeaderRow | null }>(`/leaderboard?voter=${q(voter)}`),
-  me: (voter: string, auth?: ReadAuth) => request<MeView>(`/me?${withRead(voter, auth)}`),
+  me: (voter: string, auth?: ReadAuth) => request<MeView>(`/me?${new URLSearchParams({ voter })}`, { headers: readHeaders(auth) }),
   stats: () => request<StatsView>("/stats"),
   treasury: () => request<TreasuryView>("/treasury"),
   history: (roundId: number, game: number) => request<LineHistoryView>(`/rounds/${roundId}/games/${game}/history`),
@@ -54,4 +55,5 @@ export const api = {
   claim: (wallet?: string) => request<ClaimView>(`/claim${wallet ? `?wallet=${q(wallet)}` : ""}`),
 };
 
-export type Signed = { signedAt: string; signature: string };
+/** A wallet's signature over a card or a name, and the site it was signed on. */
+export type Signed = { signedAt: string; signature: string; site: string };

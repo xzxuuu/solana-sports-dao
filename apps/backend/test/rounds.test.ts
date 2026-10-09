@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Proposal } from "@prisma/client";
 import { config } from "../src/config";
-import { nextClose, pickAdditions, splitStake, slateLimit } from "../src/jobs/tick";
+import { nextClose, pickAdditions, proposalUpdate, splitStake, slateLimit } from "../src/jobs/tick";
 import type { CandidateGame } from "../src/polymarket/gamma";
 import { lamportsToUsdc } from "../src/prices";
 import { distributionTree } from "../src/distribution";
@@ -176,5 +176,21 @@ describe("distributionTree", () => {
     const share = (wallet: string) => tree!.entries.find((entry) => entry.wallet === wallet)!.share;
     assert.equal(share(small), 2_700n);
     assert.equal(share(big), 6_300n);
+  });
+});
+
+describe("proposalUpdate", () => {
+  const side = (conditionId: string, outcomeIndex: number, price: number) => ({ conditionId, outcomeIndex, tokenId: "t", negRisk: false, team: "A", teamAbbr: "A", teamLogo: null, teamColor: null, teamRecord: null, price });
+  const kickoff = Date.UTC(2026, 9, 9, 20);
+  const game = (start: number, price: number, volume: number): CandidateGame => ({ eventSlug: "nba-1", sport: "nba", league: "nba", leagueName: "NBA", title: "A vs B", gameStart: new Date(start), volume, liquidity: 1, spread: 0.01, sides: [side("c1", 0, price), side("c1", 1, 1 - price)] });
+  const proposal = { conditionId: "c1", outcomeIndex: 0, eventSlug: "nba-1", price: 0.5, volume: 1_000, gameStart: new Date(kickoff) };
+
+  it("reports nothing when the market hasn't moved", () => {
+    assert.equal(proposalUpdate(proposal, [game(kickoff, 0.5, 1_000)]), null);
+  });
+
+  it("follows a moved price, volume, and kickoff, so a postponed game is timed from its new start", () => {
+    const moved = proposalUpdate(proposal, [game(kickoff + 3 * HOUR, 0.6, 2_000)]);
+    assert.deepEqual(moved, { price: 0.6, volume: 2_000, gameStart: new Date(kickoff + 3 * HOUR) });
   });
 });

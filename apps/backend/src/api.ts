@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import type { Bet, Proposal, Round } from "@prisma/client";
@@ -24,7 +24,7 @@ import { config } from "./config";
 import { isPracticeVoter, isVoterId, mayReadPicks, parseCard, recountCrowd, snapshotWeight, verifyCard, verifyName } from "./cards";
 import { isPubkey } from "./distribution";
 import { snapshotAudit } from "./holders";
-import { TOO_FAST, practiceKey, rateLimit, unverifiedKey, windowLimit } from "./limits";
+import { TOO_FAST, clientAddress, practiceKey, rateLimit, unverifiedKey, windowLimit } from "./limits";
 import { roundDistribution } from "./payouts";
 import { pendingCarry } from "./carry";
 import { hourlyVolume, priceHistory } from "./polymarket/history";
@@ -40,6 +40,15 @@ const fullRound = {
 
 /** A wallet's signed writes per minute, across ballots and renames. */
 const walletWrites = windowLimit({ windowMs: 60_000, max: 30 });
+
+/** A wallet's read proof, from headers so the signature never lands in a URL, a log, or a referrer. */
+function readProof(c: Context): { signedAt?: string; signature?: string; site?: string } {
+  return {
+    signedAt: c.req.header("x-lockroom-read-at"),
+    signature: c.req.header("x-lockroom-read-signature"),
+    site: c.req.header("x-lockroom-read-site"),
+  };
+}
 
 export function createApp(): Hono {
   const app = new Hono();
@@ -117,7 +126,8 @@ export function createApp(): Hono {
       : [[], null];
     const weight = isPracticeVoter(voter) || !round ? 1n : await walletWeight(round.id, voter);
     // Picks are private until the day locks: only the wallet that signed a read may see its open picks.
-    const visible = !round || mayReadPicks(voter, c.req.query("signedAt"), c.req.query("signature"), c.req.query("site"));
+    const proof = readProof(c);
+    const visible = !round || mayReadPicks(voter, proof.signedAt, proof.signature, proof.site);
     const view: BallotView = {
       voter,
       name: await voterName(voter),
@@ -134,7 +144,7 @@ export function createApp(): Hono {
    */
   app.post("/ballot", async (c) => {
     const body = (await c.req.json().catch(() => null)) as
-      | { voter?: unknown; allocations?: unknown; signedAt?: unknown; signature?: unknown }
+      | { voter?: unknown; allocations?: unknown; signedAt?: unknown; signature?: unknown; site?: unknown }
       | null;
     const voter = typeof body?.voter === "string" ? body.voter : "";
     if (!isVoterId(voter)) return c.json({ error: "voter is required" }, 400);
@@ -156,7 +166,7 @@ export function createApp(): Hono {
     let weight = 1n;
     let signed: { at: Date; message: string; signature: string } | null = null;
     if (!isPracticeVoter(voter)) {
-      const verified = verifyCard(voter, round.id, lines, body?.signedAt, body?.signature);
+      const verified = verifyCard(voter, round.id, lines, body?.signedAt, body?.signature, body?.site);
       if (typeof verified === "string") return c.json({ error: verified }, 401);
       // Charged once the signature checks out, before the balance lookup, so a signed request from a non-holder spends it too.
       const wait = walletWrites(voter);
@@ -238,7 +248,7 @@ export function createApp(): Hono {
   });
 
   app.post("/voter/name", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { voter?: unknown; name?: unknown; signedAt?: unknown; signature?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { voter?: unknown; name?: unknown; signedAt?: unknown; signature?: unknown; site?: unknown } | null;
     const voter = typeof body?.voter === "string" ? body.voter : "";
     if (!isVoterId(voter)) return c.json({ error: "voter is required" }, 400);
     const name = cleanNickname(typeof body?.name === "string" ? body.name : "");
@@ -247,7 +257,7 @@ export function createApp(): Hono {
     if (config.executionMode === "live" && isPracticeVoter(voter)) return c.json({ error: "Connect a wallet to pick a name." }, 403);
     // Wallet addresses are public, so renaming one takes that wallet's signature.
     if (!isPracticeVoter(voter)) {
-      const at = verifyName(voter, name, body?.signedAt, body?.signature);
+      const at = verifyName(voter, name, body?.signedAt, body?.signature, body?.site);
       if (typeof at === "string") return c.json({ error: at }, 401);
       const wait = walletWrites(voter);
       if (wait !== null) {
@@ -275,7 +285,8 @@ export function createApp(): Hono {
     const rounds = await prisma.round.findMany({ where: { id: { in: roundIds } }, include: { proposals: true }, orderBy: { id: "desc" } });
     const ranking = await scoreboard();
     const position = ranking.findIndex((row) => row.voter === voter);
-    const mayRead = mayReadPicks(voter, c.req.query("signedAt"), c.req.query("signature"), c.req.query("site"));
+    const proof = readProof(c);
+    const mayRead = mayReadPicks(voter, proof.signedAt, proof.signature, proof.site);
     const view: MeView = {
       name: await voterName(voter),
       score: position >= 0 ? ranking[position].view.score : 0,
@@ -440,6 +451,8 @@ export function createApp(): Hono {
     return c.json(view);
   });
 
+  // Each claim lookup reads the chain, so a visitor gets a modest number of them a minute.
+  app.get("/claim", rateLimit({ windowMs: 60_000, max: 60, key: (c) => `claim:${clientAddress(c)}` }));
   app.get("/claim", async (c) => {
     const raw = c.req.query("wallet");
     const wallet = raw && isPubkey(raw) ? raw : null;

@@ -191,8 +191,9 @@ export default function BoardPage() {
       if (isWallet) {
         // A free signature, not a transaction. Once the token is live, the server weighs it by this wallet's holdings.
         const signedAt = new Date().toISOString();
-        const signature = await signText(signMessage, ballotMessage({ roundId: round.roundId, allocations: mine, signedAt }));
-        setRound(await api.saveBallot(voter, mine, { signedAt, signature }));
+        const site = window.location.host;
+        const signature = await signText(signMessage, ballotMessage({ roundId: round.roundId, allocations: mine, signedAt, site }));
+        setRound(await api.saveBallot(voter, mine, { signedAt, signature, site }));
       } else {
         setRound(await api.saveBallot(voter, mine));
       }
