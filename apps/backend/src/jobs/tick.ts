@@ -1,5 +1,5 @@
 import type { Proposal, Round, Sport } from "@prisma/client";
-import { MAX_GAMES, ORDER_LEAD_MINUTES, buildBook, fillDecision, splitReturns } from "@dao-bet/shared";
+import { MAX_GAMES, ORDER_LEAD_MINUTES, buildBook, canBeBet, fillDecision, splitReturns } from "@dao-bet/shared";
 import { prisma } from "../db";
 import { config } from "../config";
 import { fetchCandidateGames, fetchPrices, fetchResults, sideResult, type CandidateGame } from "../polymarket/gamma";
@@ -110,7 +110,7 @@ async function maintainOpenRound(): Promise<void> {
   const candidates = await fetchCandidateGames(from, to);
   // Odds only move while picks are open. After the lock they're the price the bet is judged against.
   if (Date.now() < round.endTs.getTime()) await refreshPrices(round.proposals, candidates);
-  const added = pickAdditions(round.proposals, candidates, slateLimit(round.endTs.getTime(), Date.now()));
+  const added = pickAdditions(round.proposals, candidates, round.endTs.getTime(), slateLimit(round.endTs.getTime(), Date.now()));
   if (added.length > 0) {
     await appendGames(round.id, round.proposals, added);
     console.log(`round ${round.id}: added ${added.map((game) => game.title).join(", ")}`);
@@ -147,16 +147,23 @@ export function slateLimit(lockMs: number, nowMs: number): number {
   return nowMs >= lockMs - LATE_OPENS_BEFORE_LOCK ? MAX_GAMES : MAX_GAMES - LATE_SLOTS;
 }
 
-export function pickAdditions(existing: Proposal[], candidates: CandidateGame[], limit = MAX_GAMES): CandidateGame[] {
+/**
+ * `lock` is when the round's picks close, in ms. A game that starts too close to
+ * it can't be bet, so it neither takes a slot nor gets added.
+ */
+export function pickAdditions(existing: Proposal[], candidates: CandidateGame[], lock: number, limit = MAX_GAMES): CandidateGame[] {
   const taken = new Set(existing.map((proposal) => proposal.eventSlug));
-  const counts = new Map<string, number>();
-  for (const slug of taken) {
-    const sport = existing.find((proposal) => proposal.eventSlug === slug)?.sport;
-    if (sport) counts.set(sport, (counts.get(sport) ?? 0) + 1);
+  const playable = new Map<string, Proposal>();
+  for (const proposal of existing) {
+    if (canBeBet(proposal.gameStart.getTime(), lock)) playable.set(proposal.eventSlug, proposal);
   }
-  let room = Math.max(0, limit - taken.size);
+  const counts = new Map<string, number>();
+  for (const proposal of playable.values()) {
+    counts.set(proposal.sport, (counts.get(proposal.sport) ?? 0) + 1);
+  }
+  let room = Math.max(0, limit - playable.size);
   const pool = candidates
-    .filter((game) => !taken.has(game.eventSlug) && isBettable(game))
+    .filter((game) => !taken.has(game.eventSlug) && isBettable(game) && canBeBet(game.gameStart.getTime(), lock))
     .sort((a, b) => b.volume - a.volume);
   const picked: CandidateGame[] = [];
   const take = (game: CandidateGame) => {

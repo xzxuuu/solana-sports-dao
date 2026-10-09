@@ -174,6 +174,21 @@ describe("api", { skip, concurrency: false }, () => {
     assert.equal((await call("/ballot", { voter: A, allocations: { 0: 60, 3: 40, 4: 0 } })).status, 200);
   });
 
+  it("leaves a game that starts at the lock off the open board and refuses picks on it", async () => {
+    await seedRound(1, 3);
+    const { endTs } = await prisma.round.findUniqueOrThrow({ where: { id: 1 } });
+    // Game 2 kicks off exactly at the lock, so the close could never bet it.
+    await prisma.proposal.updateMany({ where: { roundId: 1, game: 2 }, data: { gameStart: endTs } });
+
+    const board = (await call("/rounds/current")).json;
+    assert.deepEqual([...new Set(board.proposals.map((proposal: { game: number }) => proposal.game))], [0, 1]);
+
+    const refused = await call("/ballot", { voter: A, allocations: { 4: 100 } });
+    assert.equal(refused.status, 400);
+    assert.match(refused.json.error, /no longer open for picks/);
+    assert.equal((await call("/ballot", { voter: A, allocations: { 0: 60, 2: 40 } })).status, 200);
+  });
+
   it("averages the crowd, replaces a revote, and keeps ballots private", async () => {
     await seedRound(1, 3);
     await call("/ballot", { voter: A, allocations: { 0: 100 } });

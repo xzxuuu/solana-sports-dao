@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import type { Bet, Proposal, Round } from "@prisma/client";
 import { createHash } from "node:crypto";
 import {
+  canBeBet,
   cleanNickname,
   nicknameFor,
   pickScore,
@@ -145,7 +146,7 @@ export function createApp(): Hono {
       return c.json({ error: "Today's picks are closed. A new slate opens shortly." }, 409);
     }
 
-    const lines = parseCard(body?.allocations, round.proposals);
+    const lines = parseCard(body?.allocations, biddable(round));
     if (typeof lines === "string") return c.json({ error: lines }, 400);
 
     let weight = 1n;
@@ -458,6 +459,14 @@ async function voterCounts(roundIds: number[]): Promise<Map<number, Turnout>> {
   return new Map(rows.map((row) => [row.roundId, { voters: Number(row.voters), weight: Number(row.weight) }]));
 }
 
+/**
+ * The games an open round still takes picks on. A game that starts at the lock
+ * or just after can't be bet, so it's left off the board and refused on the card.
+ */
+function biddable(round: Pick<Round, "endTs"> & { proposals: Proposal[] }): Proposal[] {
+  return round.proposals.filter((proposal) => canBeBet(proposal.gameStart.getTime(), round.endTs.getTime()));
+}
+
 async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundView> {
   turnout ??= (await voterCounts([round.id])).get(round.id) ?? { voters: 0, weight: 0 };
   return {
@@ -477,7 +486,7 @@ async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundVi
     stakeLamports: round.stakeLamports,
     stakeUsdc: round.stakeUsdc,
     payoutUsdc: round.payoutUsdc,
-    proposals: round.proposals.map((proposal) => ({
+    proposals: (round.status === "open" ? biddable(round) : round.proposals).map((proposal) => ({
       index: proposal.index,
       game: proposal.game,
       sport: proposal.sport,

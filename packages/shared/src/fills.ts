@@ -12,6 +12,17 @@
 
 /** Each line is bought this long before its own game starts. */
 export const ORDER_LEAD_MINUTES = 20;
+/**
+ * A game has to start this long after the lock to be bet at all. The close runs
+ * on a one-minute tick, so a game starting right at the lock could already be
+ * under way by the time the book is built, and its line would be dropped.
+ */
+export const MIN_START_AFTER_LOCK_MINUTES = 15;
+
+/** Whether a game starting at `gameStart` can still take the book that closes at `lock` (both in ms). */
+export function canBeBet(gameStart: number, lock: number): boolean {
+  return gameStart - lock >= MIN_START_AFTER_LOCK_MINUTES * 60_000;
+}
 /** A line sits out if its price fell more than this since the lock (in price, so 0.08 is 8¢)... */
 export const MAX_PRICE_DROP = 0.08;
 /** ...or more than this share of its lock price, so a 20¢ longshot falling to 14¢ also counts. */

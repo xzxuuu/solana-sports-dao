@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ORDER_LEAD_MINUTES, fillDecision, priceDropAllowance } from "../src/fills";
+import { MIN_START_AFTER_LOCK_MINUTES, ORDER_LEAD_MINUTES, canBeBet, fillDecision, priceDropAllowance } from "../src/fills";
 
 const MINUTE = 60_000;
 const start = 1_000 * MINUTE;
@@ -40,5 +40,15 @@ describe("fills", () => {
   it("buys at the current price with a small slippage cap, even after a move in its favor", () => {
     assert.deepEqual(at(5, 0.55, 0.7), { action: "buy", limit: 0.72 });
     assert.deepEqual(at(5, 0.98, 0.985), { action: "buy", limit: 0.99 });
+  });
+});
+
+describe("canBeBet", () => {
+  const lock = 1_000 * MINUTE;
+  it("needs a game to start a clear margin after the lock", () => {
+    assert.equal(canBeBet(lock, lock), false, "a game starting at the lock is already under way by the close");
+    assert.equal(canBeBet(lock + MIN_START_AFTER_LOCK_MINUTES * MINUTE - 1, lock), false);
+    assert.equal(canBeBet(lock + MIN_START_AFTER_LOCK_MINUTES * MINUTE, lock), true);
+    assert.equal(canBeBet(lock - 5 * MINUTE, lock), false, "a game that started before the lock");
   });
 });

@@ -28,7 +28,9 @@ export function parseCard(raw: unknown, proposals: Pick<Proposal, "index" | "gam
   const lines = Object.entries(allocations)
     .map(([index, percent]) => ({ index: Number(index), percent: Number(percent) }))
     .filter((line) => line.percent !== 0);
-  if (lines.some((line) => !byIndex.has(line.index) || !Number.isInteger(line.percent) || line.percent < 0 || line.percent > 100)) {
+  // A stale page can still hold a game that has since left the board; say so rather than blaming the number.
+  if (lines.some((line) => !byIndex.has(line.index))) return "A game on your card is no longer open for picks. Refresh and pick again.";
+  if (lines.some((line) => !Number.isInteger(line.percent) || line.percent < 0 || line.percent > 100)) {
     return "Each pick needs a whole number from 0 to 100.";
   }
   const games = lines.map((line) => byIndex.get(line.index)!.game);

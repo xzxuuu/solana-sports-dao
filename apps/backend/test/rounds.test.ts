@@ -8,6 +8,7 @@ import { lamportsToUsdc } from "../src/prices";
 import { distributionTree } from "../src/distribution";
 
 const HOUR = 3_600_000;
+const MINUTE = 60_000;
 
 describe("nextClose", () => {
   it("lands on the configured hour, at least an hour out", () => {
@@ -53,14 +54,15 @@ describe("slateLimit", () => {
 });
 
 describe("pickAdditions", () => {
+  const LOCK = Date.UTC(2026, 9, 9, 16);
   let next = 0;
   const game = (sport: CandidateGame["sport"], volume: number): CandidateGame => {
     next += 1;
     const side = { conditionId: String(next), outcomeIndex: 0, tokenId: "t", negRisk: false, team: "A", teamAbbr: "A", teamLogo: null, teamColor: null, teamRecord: null, price: 0.5 };
-    return { eventSlug: `${sport}-${next}`, sport, league: sport, leagueName: sport, title: "A vs B", gameStart: new Date(), volume, liquidity: 1_000_000, spread: 0.01, sides: [side, { ...side, outcomeIndex: 1 }] };
+    return { eventSlug: `${sport}-${next}`, sport, league: sport, leagueName: sport, title: "A vs B", gameStart: new Date(LOCK + 3 * HOUR), volume, liquidity: 1_000_000, spread: 0.01, sides: [side, { ...side, outcomeIndex: 1 }] };
   };
   const existing = (games: CandidateGame[]) =>
-    games.flatMap((entry) => [0, 1].map(() => ({ eventSlug: entry.eventSlug, sport: entry.sport }) as Proposal));
+    games.flatMap((entry) => [0, 1].map(() => ({ eventSlug: entry.eventSlug, sport: entry.sport, gameStart: entry.gameStart }) as Proposal));
 
   it("takes the busiest games across every sport, up to 8, with no sport over 4", () => {
     const pool = [
@@ -72,7 +74,7 @@ describe("pickAdditions", () => {
       game("nfl", 10_000),
       game("other", 6_000),
     ];
-    const picked = pickAdditions([], pool);
+    const picked = pickAdditions([], pool, LOCK);
     assert.equal(picked.length, 8);
     const count = (sport: string) => picked.filter((entry) => entry.sport === sport).length;
     assert.equal(count("esports"), 4, "the busiest sport is capped");
@@ -85,11 +87,11 @@ describe("pickAdditions", () => {
 
   it("leaves the late spots open until they're released", () => {
     const pool = Array.from({ length: 10 }, (_, index) => game(index % 2 ? "nba" : "nhl", 100_000 - index));
-    const early = pickAdditions([], pool, 6);
+    const early = pickAdditions([], pool, LOCK, 6);
     assert.equal(early.length, 6);
     // Later in the day a game surges past everything else; it takes one of the released spots.
     const surge = game("soccer", 900_000);
-    const late = pickAdditions(existing(early), [...pool, surge], 8);
+    const late = pickAdditions(existing(early), [...pool, surge], LOCK, 8);
     assert.equal(late.length, 2);
     assert.equal(late[0].eventSlug, surge.eventSlug);
   });
@@ -97,22 +99,37 @@ describe("pickAdditions", () => {
   it("leaves out games under the volume floor", () => {
     const quiet = game("nba", config.minVolumeUsd - 1);
     const busy = game("nba", config.minVolumeUsd);
-    assert.deepEqual(pickAdditions([], [quiet, busy]).map((entry) => entry.eventSlug), [busy.eventSlug]);
+    assert.deepEqual(pickAdditions([], [quiet, busy], LOCK).map((entry) => entry.eventSlug), [busy.eventSlug]);
   });
 
   it("leaves out games too thin or too wide to take the bet, however busy", () => {
     const thin = { ...game("nfl", 99_999), liquidity: config.minLiquidityUsd - 1 };
     const wide = { ...game("nfl", 99_998), spread: config.maxSpread + 0.01 };
     const fine = game("nfl", 10_000);
-    assert.deepEqual(pickAdditions([], [thin, wide, fine]).map((entry) => entry.eventSlug), [fine.eventSlug]);
+    assert.deepEqual(pickAdditions([], [thin, wide, fine], LOCK).map((entry) => entry.eventSlug), [fine.eventSlug]);
   });
 
   it("never re-adds a game already on the slate and respects the cap", () => {
     const first = game("mlb", 10_000);
     const pool = [first, game("mlb", 9_000)];
-    assert.deepEqual(pickAdditions(existing([first]), pool).map((entry) => entry.eventSlug), [pool[1].eventSlug]);
+    assert.deepEqual(pickAdditions(existing([first]), pool, LOCK).map((entry) => entry.eventSlug), [pool[1].eventSlug]);
     const full = Array.from({ length: 8 }, () => game("mlb", 10_000));
-    assert.deepEqual(pickAdditions(existing(full), [game("nfl", 100_000)]), []);
+    assert.deepEqual(pickAdditions(existing(full), [game("nfl", 100_000)], LOCK), []);
+  });
+
+  it("never adds a game that starts at the lock or within the margin after it", () => {
+    const atLock = { ...game("esports", 900_000), gameStart: new Date(LOCK) };
+    const justAfter = { ...game("esports", 800_000), gameStart: new Date(LOCK + 10 * MINUTE) };
+    const fine = { ...game("esports", 700_000), gameStart: new Date(LOCK + 20 * MINUTE) };
+    assert.deepEqual(pickAdditions([], [atLock, justAfter, fine], LOCK).map((entry) => entry.eventSlug), [fine.eventSlug]);
+  });
+
+  it("frees the slot of a game that can no longer be bet, so a playable one takes it", () => {
+    const stuck = { ...game("esports", 900_000), gameStart: new Date(LOCK) };
+    const onBoard = Array.from({ length: 7 }, () => game("mlb", 10_000));
+    const next = game("nfl", 5_000);
+    const picked = pickAdditions(existing([stuck, ...onBoard]), [stuck, next], LOCK);
+    assert.deepEqual(picked.map((entry) => entry.eventSlug), [next.eventSlug]);
   });
 });
 
