@@ -91,7 +91,7 @@ function Legend() {
   return (
     <div className="flex items-center gap-4 text-xs text-mute">
       <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 rounded-sm border border-mute/60" /> Bet
+        <span className="h-2.5 w-2.5 rounded-sm bg-mute/40" /> Bet
       </span>
       <span className="flex items-center gap-1.5">
         <span className="h-2.5 w-2.5 rounded-sm bg-volt" /> Paid back
@@ -106,7 +106,7 @@ function Legend() {
 /** Ghost bars for the empty chart, so the frame reads as a chart waiting for data. */
 const GHOST = [40, 62, 30, 75, 50, 88, 44, 66, 58, 80, 36, 70];
 
-/** Bet vs paid back per day, with the running net drawn over the top. */
+/** Bet vs paid back per day, with the running net as a line through every day. */
 function DayChart({ days }: { days: TreasuryDay[] }) {
   const { ref, shown } = useInView<HTMLDivElement>({ threshold: 0.3 });
   const [hover, setHover] = useState<number | null>(null);
@@ -133,57 +133,70 @@ function DayChart({ days }: { days: TreasuryDay[] }) {
   const low = Math.min(0, ...nets);
   const high = Math.max(0, ...nets);
   const span = high - low || 1;
-  const width = 100;
-  const step = width / rows.length;
-  // The net line starts at break even on the left edge, so even a single day draws a line.
-  const level = (value: number) => (((high - value) / span) * 100).toFixed(2);
-  const line = [`M0,${level(0)}`, ...rows.map((row, index) => `L${(index * step + step / 2).toFixed(2)},${level(row.net)}`)].join(" ");
+  const step = 100 / rows.length;
+  // Percent down the plot, with break-even at the top when nothing is up.
+  const yOf = (value: number) => ((high - value) / span) * 100;
+  const xOf = (index: number) => index * step + step / 2;
+  // The net line starts at break-even on the left edge and runs through each day's net.
+  const path = [`M0,${yOf(0)}`, ...rows.map((row, index) => `L${xOf(index)},${yOf(row.net)}`)].join(" ");
   const active = hover === null ? null : rows[hover];
 
   return (
     <div ref={ref} className="relative mt-6">
       <div className="relative h-56" onMouseLeave={() => setHover(null)}>
+        <div className="absolute inset-x-0 border-t border-dashed border-line" style={{ top: `${yOf(0)}%` }} aria-hidden />
+        <span className="absolute right-0 -translate-y-full pr-1 text-[10px] text-mute" style={{ top: `${yOf(0)}%` }}>
+          break even
+        </span>
         <div className="absolute inset-0 flex items-end gap-[3px] sm:gap-1.5">
           {rows.map((row, index) => (
             <button
               key={row.day.roundId}
               type="button"
-              className={`group relative flex h-full flex-1 items-end justify-center rounded-md transition-colors ${hover === index ? "bg-raised/60" : ""}`}
+              className={`group relative flex h-full flex-1 items-end justify-center rounded-md transition-colors ${hover === index ? "bg-raised/50" : ""}`}
               onMouseEnter={() => setHover(index)}
               onFocus={() => setHover(index)}
               aria-label={`Day ${row.day.roundId}, ${shortDate(row.day.endTs)}: bet ${money(row.stake)}, ${row.open ? "still running" : `paid back ${money(row.back)}`}`}
             >
               <span
-                className="absolute bottom-0 w-[70%] rounded-t-md border border-mute/50 transition-[height] duration-700 ease-out"
+                className={`absolute bottom-0 w-[70%] rounded-t-md transition-[height] duration-700 ease-out ${row.open ? "border border-dashed border-mute/70 bg-mute/10" : "bg-mute/40"}`}
                 style={{ height: shown ? `${(row.stake / top) * 100}%` : "0%", transitionDelay: `${index * 30}ms` }}
               />
               <span
-                className={`absolute bottom-0 w-[44%] rounded-t-md transition-[height] duration-700 ease-out ${row.back >= row.stake ? "bg-volt" : "bg-volt/45"}`}
+                className="absolute bottom-0 w-[40%] rounded-t-md bg-volt transition-[height] duration-700 ease-out"
                 style={{ height: shown ? `${(row.back / top) * 100}%` : "0%", transitionDelay: `${150 + index * 30}ms` }}
               />
-              {row.open ? <span className="absolute bottom-1 h-1.5 w-1.5 animate-blink rounded-full bg-flare" /> : null}
             </button>
           ))}
         </div>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
-          <line x1="0" x2="100" y1={((high - 0) / span) * 100} y2={((high - 0) / span) * 100} stroke="rgb(var(--line))" strokeDasharray="1.5 1.5" vectorEffect="non-scaling-stroke" />
           <path
-            d={line}
+            d={path}
             fill="none"
             stroke="rgb(var(--ice))"
             strokeWidth={2}
-            vectorEffect="non-scaling-stroke"
             strokeLinejoin="round"
-            pathLength={1}
-            strokeDasharray={1}
-            strokeDashoffset={shown ? 0 : 1}
-            style={{ transition: "stroke-dashoffset 1.6s cubic-bezier(.2,.8,.2,1) .4s" }}
+            vectorEffect="non-scaling-stroke"
+            className={`transition-opacity duration-1000 ${shown ? "opacity-100" : "opacity-0"}`}
           />
         </svg>
+        {rows.map((row, index) => (
+          <span
+            key={`dot-${row.day.roundId}`}
+            className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-1000"
+            style={{
+              left: `${xOf(index)}%`,
+              top: `${yOf(row.net)}%`,
+              background: "rgb(var(--ice))",
+              border: "2px solid rgb(var(--night))",
+              opacity: shown ? 1 : 0,
+            }}
+          />
+        ))}
         {active && hover !== null ? (
           <div
             className="pointer-events-none absolute -top-2 z-10 w-48 -translate-x-1/2 -translate-y-full rounded-xl border border-line bg-night/95 px-3 py-2 text-xs shadow-xl"
-            style={{ left: `${Math.min(88, Math.max(12, hover * step + step / 2))}%` }}
+            style={{ left: `${Math.min(88, Math.max(12, xOf(hover)))}%` }}
           >
             <p className="font-medium text-mute">
               #{active.day.roundId} · {shortDate(active.day.endTs)}
