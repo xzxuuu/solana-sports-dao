@@ -87,7 +87,7 @@ export function RoundCard({ round }: { round: RoundView }) {
                   </div>
                 </div>
               ))}
-              <span className="order-2 text-center text-[11px] font-medium tabular-nums text-mute">
+              <span className="order-2 text-center text-xs font-medium tabular-nums text-mute">
                 {game.sides[0].result !== null ? (
                   game.sides.every((side) => side.result === "void") ? "push" : "final"
                 ) : new Date(game.gameStart).getTime() <= Date.now() ? (

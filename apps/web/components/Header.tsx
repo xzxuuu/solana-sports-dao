@@ -15,40 +15,59 @@ const links = [
   { href: "/docs", label: "Docs" },
 ];
 
+/**
+ * On a phone the tabs sit in their own row under the logo and wallet, so nothing
+ * gets pushed past the edge. From `sm` up they share the top row.
+ */
 export function Header() {
   const pathname = usePathname();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line/60 bg-night/90 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
-        <Logo />
-        <nav aria-label="Main" className="ml-auto flex h-full items-stretch gap-4 sm:ml-10 sm:mr-auto sm:gap-7">
-          {links.map((link) => {
-            const active = pathname === link.href;
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={active ? "page" : undefined}
-                className={`relative flex items-center font-display text-[15px] font-extrabold uppercase tracking-wider transition ${
-                  active ? "text-ink" : "text-mute hover:text-ink"
-                }`}
-              >
-                {link.label}
-                {active ? <span className="absolute inset-x-0 -bottom-px h-0.5 bg-volt" /> : null}
-              </Link>
-            );
-          })}
+    <header className="sticky top-0 z-40 border-b border-line/60 bg-night/85 backdrop-blur-xl">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="flex h-14 items-center gap-4 sm:h-16 sm:gap-8">
+          <Logo />
+          <nav aria-label="Main" className="hidden h-full flex-1 items-stretch gap-7 sm:flex">
+            <Tabs pathname={pathname} className="flex items-center" />
+          </nav>
+          <div className="ml-auto flex items-center gap-5">
+            <div className="hidden items-center gap-5 md:flex">
+              {pathname === "/board" ? null : <LockTime />}
+              <WalletMultiButton />
+            </div>
+            <div className="md:hidden">
+              <WalletChip />
+            </div>
+          </div>
+        </div>
+        <nav aria-label="Main" className="-mx-4 grid h-11 grid-cols-4 border-t border-line/50 sm:hidden">
+          <Tabs pathname={pathname} className="flex items-center justify-center" />
         </nav>
-        <div className="hidden items-center gap-5 md:flex">
-          {pathname === "/board" ? null : <LockTime />}
-          <WalletMultiButton />
-        </div>
-        <div className="md:hidden">
-          <WalletChip />
-        </div>
       </div>
     </header>
+  );
+}
+
+function Tabs({ pathname, className }: { pathname: string; className: string }) {
+  return (
+    <>
+      {links.map((link) => {
+        const active = pathname === link.href;
+        return (
+          <Link
+            key={link.href}
+            href={link.href}
+            aria-current={active ? "page" : undefined}
+            className={`relative font-display text-[15px] font-extrabold uppercase tracking-wider transition ${className} ${
+              active ? "text-ink" : "text-mute hover:text-ink"
+            }`}
+          >
+            {link.label}
+            {active ? <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-volt sm:inset-x-0" /> : null}
+          </Link>
+        );
+      })}
+    </>
   );
 }
 

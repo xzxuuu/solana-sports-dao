@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BOARD_GAMES, CONVICTION_FLOOR, MAX_FILLED_LINES, MAX_PRICE_DROP, MAX_PRICE_DROP_SHARE, MAX_SLIPPAGE, OPENING_GAMES, ORDER_LEAD_MINUTES, RANDOM_SAMPLES } from "@dao-bet/shared";
+import { DocsToc } from "../../components/DocsToc";
 import { PageHeader } from "../../components/PageHeader";
 import { RuleDemo } from "../../components/RuleDemo";
 import { BRAND } from "../../lib/brand";
@@ -28,17 +29,7 @@ export default function DocsPage() {
       <PageHeader title="How it works">Everything {BRAND.name} does with your picks and the token&apos;s money, in the order it happens.</PageHeader>
 
       <div className="grid gap-12 pb-16 pt-12 lg:grid-cols-[200px_minmax(0,1fr)]">
-        <nav aria-label="On this page" className="hidden lg:block">
-          <ul className="sticky top-24 space-y-2.5 border-l border-line pl-4">
-            {SECTIONS.map((section) => (
-              <li key={section.id}>
-                <a href={`#${section.id}`} className="text-xs font-medium text-mute transition hover:text-ink">
-                  {section.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
+        <DocsToc sections={SECTIONS} />
 
         <article className="min-w-0 max-w-3xl space-y-20">
           <Section id="short" title="The short version">

@@ -89,8 +89,32 @@ a {
 }
 
 @layer components {
+  /* A hairline of light along the top edge gives every panel a little depth without glow. */
   .panel {
-    @apply rounded-2xl border border-line/80 bg-surface;
+    @apply rounded-2xl border border-line/80 bg-surface shadow-[inset_0_1px_0_rgb(255_255_255/0.035)];
+  }
+  /* Loading placeholders keep the shape of what's coming, with a slow sheen across them. */
+  .skeleton {
+    @apply relative overflow-hidden rounded-2xl border border-line/60 bg-surface;
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.045) 50%, transparent 70%);
+    background-size: 200% 100%;
+    animation: skeleton-sheen 2.4s linear infinite;
+  }
+  /* A row of chips that scrolls sideways on a phone instead of wrapping into several rows. */
+  .scroll-row {
+    @apply -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0;
+    scrollbar-width: none;
+  }
+  .scroll-row::-webkit-scrollbar {
+    display: none;
+  }
+  .scroll-row > * {
+    @apply shrink-0;
   }
   /* A quiet label: sentence case, small, muted. */
   .eyebrow {
@@ -292,6 +316,15 @@ a {
   }
   100% {
     transform: rotateY(360deg);
+  }
+}
+
+@keyframes skeleton-sheen {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
   }
 }
 

@@ -12,6 +12,7 @@ import { MyPicks } from "../../components/MyPicks";
 import { Figure, PageHeader } from "../../components/PageHeader";
 import { PnlChart, type PnlPoint } from "../../components/PnlChart";
 import { RoundCard } from "../../components/RoundCard";
+import { RoundSkeleton } from "../../components/Skeleton";
 import { api } from "../../lib/api";
 import { dayNet, money, shortDate, usdc } from "../../lib/format";
 import { useCurrentRound } from "../../lib/useRound";
@@ -137,7 +138,7 @@ export default function ResultsPage() {
           ) : null}
           <h2 className="pt-2 font-display text-xl font-black uppercase tracking-wide text-mute">Every day</h2>
           {listed === null && !error ? (
-            [0, 1].map((key) => <div key={key} className="panel h-72 animate-pulse" />)
+            [0, 1].map((key) => <RoundSkeleton key={key} />)
           ) : listed && listed.length === 0 ? (
             <div className="panel flex flex-col items-center px-6 py-16 text-center">
               <h2 className="font-display text-4xl font-black uppercase">No games yet</h2>

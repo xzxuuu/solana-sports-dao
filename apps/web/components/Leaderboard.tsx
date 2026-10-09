@@ -51,7 +51,7 @@ function Row({ row }: { row: LeaderRow }) {
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold">
           {row.name}
-          {row.isYou ? <span className="ml-2 rounded-full bg-volt px-1.5 py-0.5 text-[11px] font-medium text-night">You</span> : null}
+          {row.isYou ? <span className="ml-2 rounded-full bg-volt px-1.5 py-0.5 text-xs font-medium text-night">You</span> : null}
         </p>
         <p className="text-xs tabular-nums text-mute">
           {row.hits}/{row.picks} hit · {row.rounds} {row.rounds === 1 ? "day" : "days"}

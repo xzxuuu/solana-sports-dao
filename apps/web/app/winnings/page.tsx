@@ -11,6 +11,7 @@ import { CountUp } from "../../components/CountUp";
 import { Icon } from "../../components/Icon";
 import { MyPicks } from "../../components/MyPicks";
 import { PageHeader } from "../../components/PageHeader";
+import { PanelSkeleton } from "../../components/Skeleton";
 import { TreasuryPanel } from "../../components/Treasury";
 import { associatedTokenAddress, claimAll, hexToBytes, useDaoProgram } from "../../lib/anchor";
 import { api } from "../../lib/api";
@@ -106,7 +107,7 @@ export default function WinningsPage() {
 
           <section>
             <h2 className="mb-4 font-display text-xl font-black uppercase tracking-wide text-mute">Your cards</h2>
-            {me ? <MyPicks rounds={me.rounds} openHidden={me.openDayHidden} /> : <div className="panel h-40 animate-pulse" />}
+            {me ? <MyPicks rounds={me.rounds} openHidden={me.openDayHidden} /> : <PanelSkeleton />}
           </section>
         </div>
 

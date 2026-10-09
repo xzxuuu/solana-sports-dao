@@ -24,7 +24,7 @@ export default function LandingPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6">
-      <section className="relative isolate">
+      <section className="relative isolate overflow-hidden">
         <div className="floodlights -z-10" />
         <div className="aurora -z-10 -right-24 top-24 h-[30rem] w-[30rem]" />
         <div className="grid items-center gap-12 pb-10 pt-14 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pt-24">

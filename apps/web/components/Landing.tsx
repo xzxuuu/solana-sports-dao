@@ -159,7 +159,7 @@ function RingVisual({ active }: { active: boolean }) {
       <PointsRing size={150} slices={EXAMPLE.map((team, index) => ({ key: team.abbr, value: split[index], color: team.color, label: team.team }))}>
         <div>
           <p className="numeral text-4xl leading-none text-volt">100</p>
-          <p className="text-[11px] text-mute">points</p>
+          <p className="text-xs text-mute">points</p>
         </div>
       </PointsRing>
       <ul className="flex-1 space-y-2.5">
@@ -199,7 +199,7 @@ function LockVisual({ active }: { active: boolean }) {
               Locked
             </span>
           ) : (
-            <span className="text-[11px]">under {CONVICTION_FLOOR}%</span>
+            <span className="text-xs">under {CONVICTION_FLOOR}%</span>
           )}
           <span className={`numeral w-12 text-right text-xl ${line.locked ? "text-flare" : ""}`}>{line.crowd}%</span>
         </li>
@@ -229,7 +229,7 @@ function CollectVisual({ active }: { active: boolean }) {
               className={`w-full rounded-t-md transition-[height] duration-1000 ease-out ${value > 0 ? "bg-volt" : "bg-line"}`}
               style={{ height: on ? `${Math.max(4, value)}%` : "4%", transitionDelay: `${index * 90}ms` }}
             />
-            <span className="text-[10px] text-mute">{"MTWTFSS"[index]}</span>
+            <span className="text-[11px] text-mute">{"MTWTFSS"[index]}</span>
           </div>
         ))}
       </div>
@@ -237,7 +237,7 @@ function CollectVisual({ active }: { active: boolean }) {
         <div className="h-full bg-volt transition-[width] duration-1000 ease-out" style={{ width: on ? "90%" : "0%" }} />
         <div className="h-full bg-ice transition-[width] delay-500 duration-700 ease-out" style={{ width: on ? "10%" : "0%" }} />
       </div>
-      <div className="mt-2 flex justify-between text-[11px] text-mute">
+      <div className="mt-2 flex justify-between text-xs text-mute">
         <span>90% to holders</span>
         <span className="text-ice">10% to the next bet</span>
       </div>
@@ -320,7 +320,7 @@ export function LiveStrip({ round }: { round: RoundView | null }) {
       {stats.map((stat, index) => (
         <div key={stat.label} className="relative bg-surface/80 px-5 py-5">
           {index === 0 ? (
-            <span className="absolute right-4 top-4 flex items-center gap-1.5 text-[11px] font-medium text-ice">
+            <span className="absolute right-4 top-4 flex items-center gap-1.5 text-xs font-medium text-ice">
               <span className="h-1.5 w-1.5 animate-blink rounded-full bg-ice" /> Live
             </span>
           ) : null}
@@ -393,10 +393,10 @@ export function EdgeSection({ round }: { round: RoundView | null }) {
             {round.roomShown ? (
               <>
                 <LeanBar label="Room" left={home.crowd + away.crowd > 0 ? home.crowd / (home.crowd + away.crowd) : null} tone="flare" />
-                {home.crowd + away.crowd === 0 ? <p className="text-center text-[11px] text-mute">No picks on this game yet.</p> : null}
+                {home.crowd + away.crowd === 0 ? <p className="text-center text-xs text-mute">No picks on this game yet.</p> : null}
               </>
             ) : (
-              <p className="text-center text-[11px] text-mute">The room&apos;s lean opens once {ROOM_OPENS_AT_PICKERS} people have picked.</p>
+              <p className="text-center text-xs text-mute">The room&apos;s lean opens once {ROOM_OPENS_AT_PICKERS} people have picked.</p>
             )}
           </div>
           <div className="mt-4 rounded-xl border border-line/70 bg-night/40 p-3">
@@ -422,7 +422,7 @@ function LeanBar({ label, left, tone }: { label: string; left: number | null; to
       <div className="flex h-1.5 justify-end overflow-hidden rounded-l-full bg-raised">
         <div className={`h-full ${fill}`} style={{ width: `${pct ?? 0}%` }} />
       </div>
-      <span className="text-center text-[11px] text-mute">{label}</span>
+      <span className="text-center text-xs text-mute">{label}</span>
       <div className="flex h-1.5 overflow-hidden rounded-r-full bg-raised">
         <div className={`h-full ${fill}`} style={{ width: `${pct === null ? 0 : 100 - pct}%` }} />
       </div>

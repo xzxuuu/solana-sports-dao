@@ -59,20 +59,20 @@ export function GameCard({
   return (
     <article className={`panel relative p-4 transition-colors sm:p-5 ${chosen ? "border-mute/50" : ""}`}>
       <div className="flex items-center justify-between gap-2 text-xs text-mute">
-        <span className="flex flex-wrap items-center gap-x-2">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="numeral text-sm text-ink/60">#{rank}</span>
-          {isNew ? <span className="rounded bg-volt/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-volt">New</span> : null}
-          <span>
+          {isNew ? <span className="rounded bg-volt/15 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-volt">New</span> : null}
+          <span className="whitespace-nowrap">
             <span className="font-semibold text-ink/80">{game.leagueName}</span> · {kickoff(game.gameStart)}
           </span>
-          {game.volume > 0 ? <span className="tabular-nums">· {compactMoney(game.volume)} traded</span> : null}
+          {game.volume > 0 ? <span className="whitespace-nowrap tabular-nums text-ink/60">{compactMoney(game.volume)} traded</span> : null}
         </span>
         <a href={game.polymarketUrl} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 hover:text-ice">
           Polymarket <Icon name="external" className="h-3 w-3" />
         </a>
       </div>
 
-      <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-stretch gap-2 sm:gap-3">
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-2 sm:gap-3">
         <Side side={home} rival={away} crowd={crowd.get(home.index) ?? 0} active={selected === home.index} points={points[String(home.index)] ?? 0} locked={locked} onSelect={onSelect} align="left" />
         <div className="flex flex-col items-center justify-center">
           <span className="text-xs text-mute">vs</span>
@@ -90,12 +90,12 @@ export function GameCard({
           chart ? "border-ice/50 bg-ice/5 text-ice" : "border-line/70 text-ink/80 hover:border-ice/50 hover:text-ice"
         }`}
       >
-        <span className="flex items-center gap-2">
-          <Icon name="chart" className="h-4 w-4" />
-          How the line moved
+        <span className="flex min-w-0 items-center gap-2">
+          <Icon name="chart" className="h-4 w-4 shrink-0" />
+          <span className="whitespace-nowrap">How the line moved</span>
           <MoveHint home={home} away={away} />
         </span>
-        <Icon name="chevron" className={`h-4 w-4 transition-transform ${chart ? "rotate-180" : ""}`} />
+        <Icon name="chevron" className={`h-4 w-4 shrink-0 transition-transform ${chart ? "rotate-180" : ""}`} />
       </button>
       {chart ? (
         <div className="mt-2 rounded-xl border border-line/70 bg-night/40 p-3">
@@ -111,7 +111,7 @@ export function GameCard({
               <div key={mine} className="numeral animate-pop text-4xl leading-none" style={{ color: mine > 0 ? tint : undefined }}>
                 {mine}
               </div>
-              <div className="text-[11px] font-medium text-mute">{conviction(mine)}</div>
+              <div className="text-xs font-medium text-mute">{conviction(mine)}</div>
             </div>
             <StepButton label={`Add ${STEP} points to ${chosen.team}`} icon="plus" disabled={remaining <= 0} onClick={() => onPoints(chosen.index, mine + STEP)} />
           </div>
@@ -168,14 +168,14 @@ function Side({
       onClick={() => onSelect(side.index)}
       aria-pressed={active}
       aria-label={`Back ${side.team} over ${side.opponent}. ${role === "fav" ? "Favorite" : role === "dog" ? "Underdog" : "Even"}, market gives ${chance(side.price)}, pays ${multiplier(side.price)}${points > 0 ? `. Your points: ${points}` : ""}${crowd > 0 ? `. Crowd: ${crowd.toFixed(0)}%` : ""}`}
-      className={`group relative flex flex-col gap-3 rounded-xl border p-3 text-left transition sm:flex-row sm:items-center ${
+      className={`group relative flex min-w-0 flex-col gap-3 rounded-xl border p-3 text-left transition sm:flex-row sm:items-center ${
         align === "right" ? "items-end text-right sm:flex-row-reverse" : "items-start"
       } ${active ? "" : "border-line/70 hover:border-mute/50 hover:bg-raised/40"}`}
       style={active ? { borderColor: tint, background: `${tint}14` } : undefined}
     >
       <TeamBadge logo={side.teamLogo} abbr={side.teamAbbr} color={side.teamColor} size="lg" />
       <div className={`min-w-0 ${align === "right" ? "sm:text-right" : ""}`}>
-        <div className="truncate font-display text-2xl font-black uppercase leading-none sm:text-[28px]">{side.team}</div>
+        <div className="line-clamp-2 break-words font-display text-xl font-black uppercase leading-[1.05] sm:text-[28px] sm:leading-none">{side.team}</div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5" style={{ justifyContent: align === "right" ? "flex-end" : undefined }}>
           <span
             className={`rounded px-1.5 py-0.5 font-display text-[13px] font-black uppercase tracking-wide tabular-nums ${
@@ -185,14 +185,17 @@ function Side({
             {role === "fav" ? "Fav" : role === "dog" ? "Dog" : "Even"} {americanOdds(side.price)}
           </span>
           {moved ? (
-            <span className={`text-[11px] font-semibold tabular-nums ${side.price > side.openPrice ? "text-volt" : "text-loss"}`} title="Since the slate opened">
+            <span className={`text-xs font-semibold tabular-nums ${side.price > side.openPrice ? "text-volt" : "text-loss"}`} title="Since the slate opened">
               {moved}
             </span>
           ) : null}
         </div>
-        <div className="mt-1 text-xs tabular-nums text-mute">
-          {chance(side.price)} to win · pays {multiplier(side.price)}
-          {side.teamRecord ? <span className="hidden sm:inline"> · {side.teamRecord}</span> : null}
+        <div className="mt-1.5 text-xs tabular-nums text-mute">
+          <span className="block whitespace-nowrap sm:inline">{chance(side.price)} to win</span>
+          <span className="block whitespace-nowrap sm:inline">
+            <span className="hidden sm:inline"> · </span>pays {multiplier(side.price)}
+          </span>
+          {side.teamRecord ? <span className="hidden whitespace-nowrap sm:block">Record {side.teamRecord}</span> : null}
         </div>
       </div>
       {points > 0 ? (
@@ -252,7 +255,7 @@ function Bar({ label, left, tone }: { label: string; left: number | null; tone: 
       <div className="flex h-1.5 justify-end overflow-hidden rounded-l-full bg-raised">
         <div className={`h-full ${color} transition-[width] duration-500`} style={{ width: `${left === null ? 0 : left * 100}%`, opacity: left !== null && left > 0.5 ? 1 : 0.45 }} />
       </div>
-      <span className="text-center text-[11px] text-mute">{label}</span>
+      <span className="text-center text-xs text-mute">{label}</span>
       <div className="flex h-1.5 overflow-hidden rounded-r-full bg-raised">
         <div className={`h-full ${color} transition-[width] duration-500`} style={{ width: `${left === null ? 0 : (1 - left) * 100}%`, opacity: left !== null && left < 0.5 ? 1 : 0.45 }} />
       </div>
@@ -267,7 +270,7 @@ function MoveHint({ home, away }: { home: ProposalView; away: ProposalView }) {
   const cents = Math.round((mover.price - mover.openPrice) * 100);
   if (cents === 0) return null;
   return (
-    <span className={`text-xs tabular-nums ${cents > 0 ? "text-volt" : "text-loss"}`}>
+    <span className={`min-w-0 truncate text-xs tabular-nums ${cents > 0 ? "text-volt" : "text-loss"}`}>
       {mover.teamAbbr} {cents > 0 ? "▲" : "▼"}
       {Math.abs(cents)}¢ since open
     </span>

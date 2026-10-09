@@ -116,7 +116,7 @@ export function LineChart({
               type="button"
               onClick={() => setRange(key)}
               aria-pressed={range === key}
-              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${range === key ? "bg-raised text-ink" : "text-mute hover:text-ink"}`}
+              className={`rounded-md px-2 py-0.5 text-xs font-semibold ${range === key ? "bg-raised text-ink" : "text-mute hover:text-ink"}`}
             >
               {key}
             </button>
@@ -143,7 +143,7 @@ export function LineChart({
           {levels.map((level) => (
             <g key={level}>
               <line x1={pad.left} x2={width - pad.right} y1={y(level)} y2={y(level)} stroke="rgb(var(--line))" strokeDasharray="3 4" />
-              <text x={width - pad.right + 6} y={y(level) + 4} className="fill-mute text-[10px] tabular-nums">
+              <text x={width - pad.right + 6} y={y(level) + 4} className="fill-mute text-[11px] tabular-nums">
                 {Math.round(level * 100)}%
               </text>
             </g>
@@ -151,7 +151,7 @@ export function LineChart({
           {lock >= t0 && lock <= t1 ? (
             <g>
               <line x1={x(lock)} x2={x(lock)} y1={pad.top} y2={height - pad.bottom} stroke="rgb(var(--volt))" strokeOpacity={0.6} strokeDasharray="2 3" />
-              <text x={x(lock)} y={height - 4} textAnchor="middle" className="fill-volt text-[10px]">
+              <text x={x(lock)} y={height - 4} textAnchor="middle" className="fill-volt text-[11px]">
                 lock
               </text>
             </g>
@@ -190,13 +190,13 @@ export function LineChart({
               />
             );
           })}
-          <text x={width - pad.right + 6} y={10} className="fill-mute text-[10px] tabular-nums">
+          <text x={width - pad.right + 6} y={10} className="fill-mute text-[11px] tabular-nums">
             {money(peak, { cents: false })}
           </text>
         </svg>
         {at ? (
           <div
-            className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-lg border border-line bg-night/95 px-2.5 py-1.5 text-[11px] shadow-xl"
+            className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-lg border border-line bg-night/95 px-2.5 py-1.5 text-xs shadow-xl"
             style={{ left: `${Math.min(85, Math.max(15, (x(at.t) / width) * 100))}%` }}
           >
             <p className="text-mute">{new Date(at.t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}</p>

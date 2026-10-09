@@ -148,7 +148,7 @@ function DayChart({ days }: { days: TreasuryDay[] }) {
     <div ref={ref} className="relative mt-6">
       <div className="relative h-56" onMouseLeave={() => setHover(null)}>
         <div className="absolute inset-x-0 border-t border-dashed border-line" style={{ top: `${yOf(0)}%` }} aria-hidden />
-        <span className="absolute right-0 -translate-y-full pr-1 text-[10px] text-mute" style={{ top: `${yOf(0)}%` }}>
+        <span className="absolute right-0 -translate-y-full pr-1 text-[11px] text-mute" style={{ top: `${yOf(0)}%` }}>
           break even
         </span>
         <div className="absolute inset-0 flex items-end gap-[3px] sm:gap-1.5">
@@ -223,7 +223,7 @@ function DayChart({ days }: { days: TreasuryDay[] }) {
           </div>
         ) : null}
       </div>
-      <div className="mt-2 flex justify-between text-[11px] text-mute">
+      <div className="mt-2 flex justify-between text-xs text-mute">
         <span>{shortDate(rows[0].day.endTs)}</span>
         {rows.length > 1 ? <span>{shortDate(rows[rows.length - 1].day.endTs)}</span> : null}
       </div>
@@ -245,7 +245,7 @@ function SplitCard({ toHolders, toTreasury }: { toHolders: number; toTreasury: n
       >
         <div>
           <p className="numeral text-2xl leading-none">{total > 0 ? money(total, { cents: false }) : "90/10"}</p>
-          <p className="text-[11px] text-mute">{total > 0 ? "came back" : "the split"}</p>
+          <p className="text-xs text-mute">{total > 0 ? "came back" : "the split"}</p>
         </div>
       </PointsRing>
       <ul className="flex-1 space-y-3 text-sm">
@@ -284,7 +284,7 @@ function RecordCard({ won, lost, winningDays, gradedDays, multiple }: { won: num
       >
         <div>
           <p className="numeral text-3xl leading-none">{graded > 0 ? `${Math.round(rate)}%` : "—"}</p>
-          <p className="text-[11px] text-mute">lines hit</p>
+          <p className="text-xs text-mute">lines hit</p>
         </div>
       </PointsRing>
       <dl className="flex-1 space-y-2 text-sm">

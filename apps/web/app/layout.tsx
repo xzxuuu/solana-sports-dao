@@ -41,15 +41,22 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Providers>
           <Header />
           <main className="pb-24">{children}</main>
-          <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-line/50 px-4 pb-10 pt-6 sm:px-6">
-            <p className="text-xs font-medium text-mute">
-              {BRAND.name} · bets settle on Polymarket
-            </p>
-            <nav aria-label="Footer" className="flex gap-5 text-xs font-medium text-mute">
-              <Link href="/docs" className="hover:text-ink">How it works</Link>
-              <Link href="/docs#faq" className="hover:text-ink">FAQ</Link>
-              <Link href="/docs#risks" className="hover:text-ink">Risks</Link>
-            </nav>
+          <footer className="mt-16 border-t border-line/60">
+            <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <div>
+                <p className="font-display text-xl font-black uppercase leading-none tracking-wide">
+                  Lock<span className="text-volt">room</span>
+                </p>
+                <p className="mt-2 text-xs text-mute">
+                  {BRAND.ticker} · bets settle on Polymarket · paid in USDC
+                </p>
+              </div>
+              <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium text-mute">
+                <Link href="/docs" className="transition hover:text-ink">How it works</Link>
+                <Link href="/docs#faq" className="transition hover:text-ink">FAQ</Link>
+                <Link href="/docs#risks" className="transition hover:text-ink">Risks</Link>
+              </nav>
+            </div>
           </footer>
         </Providers>
       </body>

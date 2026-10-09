@@ -12,6 +12,7 @@ import { GameCard } from "../../components/GameCard";
 import { Icon } from "../../components/Icon";
 import { Figure, PageHeader } from "../../components/PageHeader";
 import { PointsRing, type RingSlice } from "../../components/PointsRing";
+import { GameSkeleton, PanelSkeleton } from "../../components/Skeleton";
 import { Ticket } from "../../components/Ticket";
 import { api } from "../../lib/api";
 import { readable } from "../../lib/color";
@@ -290,16 +291,16 @@ export default function BoardPage() {
       ) : games.length === 0 ? (
         <Empty icon="clock" title="No games yet" body="Games starting in the 24 hours after picks lock show up here as Polymarket lists them." />
       ) : (
-        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+        <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
           {error ? <p className="text-xs text-loss lg:col-span-2">Couldn&apos;t refresh the odds just now. Showing the last ones we had.</p> : null}
           <div className="space-y-8">
             <section>
-              <div className="mb-4 flex items-baseline justify-between gap-3">
+              <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
                 <h2 className="font-display text-xl font-black uppercase tracking-wide text-mute">Most bet first</h2>
                 <p className="text-xs text-mute">Ranked by money bet on Polymarket in the last day</p>
               </div>
               {sports.length > 1 ? (
-                <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by sport">
+                <div className="scroll-row mb-4" role="group" aria-label="Filter by sport">
                   <SportChip active={activeSport === null} onClick={() => setSport(null)} count={ranked.length}>
                     All
                   </SportChip>
@@ -351,7 +352,7 @@ export default function BoardPage() {
       {toast ? (
         <div
           role="status"
-          className={`fixed left-1/2 top-20 z-50 w-[min(92vw,420px)] -translate-x-1/2 animate-rise rounded-xl border px-4 py-3 text-sm shadow-2xl ${
+          className={`fixed left-1/2 top-28 z-50 w-[min(92vw,420px)] -translate-x-1/2 animate-rise rounded-xl border px-4 py-3 text-sm shadow-2xl sm:top-20 ${
             toast.kind === "ok" ? "border-volt/50 bg-night/90 text-ink" : "border-loss/60 bg-night/90 text-loss"
           }`}
         >
@@ -380,6 +381,10 @@ function Masthead({ round, name }: { round: RoundView | null; name: string }) {
         </>
       }
     >
+      <span className="mr-2 inline-flex items-center gap-1.5 align-middle text-[13px] font-medium text-ice">
+        <span className="h-1.5 w-1.5 animate-blink rounded-full bg-ice" />
+        Live odds
+      </span>
       {round ? `Day ${round.roundId}` : "Loading"}
       {name ? (
         <>
@@ -394,9 +399,9 @@ function Masthead({ round, name }: { round: RoundView | null; name: string }) {
       <Link href="/docs#rule" className="text-ink underline decoration-line underline-offset-4 hover:decoration-volt">
         how the bet is built
       </Link>
-      <span className="mt-2 block text-sm">
-        Odds are live from Polymarket, and your picks don&apos;t move them. The room&apos;s bets go in just before each game starts. Watch for
-        games where the <span className="text-flare">room</span> and the <span className="text-ice">market</span> disagree.
+      <span className="mt-2 block max-w-2xl text-sm leading-relaxed">
+        Your picks don&apos;t move the odds. The room&apos;s bets go in just before each game starts. Watch for games where the{" "}
+        <span className="text-flare">room</span> and the <span className="text-ice">market</span> disagree.
       </span>
     </PageHeader>
   );
@@ -556,15 +561,16 @@ function Empty({ icon, title, body }: { icon: "shield" | "clock"; title: string;
 
 function BoardSkeleton() {
   return (
-    <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]" role="status">
+      <span className="sr-only">Loading tonight&apos;s games</span>
       <div className="space-y-4">
         {[0, 1, 2].map((key) => (
-          <div key={key} className="panel h-52 animate-pulse" />
+          <GameSkeleton key={key} />
         ))}
       </div>
       <div className="hidden space-y-5 lg:block">
-        <div className="panel h-64 animate-pulse" />
-        <div className="panel h-80 animate-pulse" />
+        <PanelSkeleton height="h-64" />
+        <PanelSkeleton height="h-80" />
       </div>
     </div>
   );
