@@ -276,7 +276,8 @@ describe("api", { skip, concurrency: false }, () => {
     assert.deepEqual([stats.rounds, stats.linesWon, stats.linesLost, stats.pickers], [1, 2, 0, 3]);
 
     const treasury = (await call("/treasury")).json;
-    assert.equal(treasury.days.length, 1);
+    // Day 1 is graded; the next day already open shows its planned bet, not a result.
+    assert.deepEqual(treasury.days.map((day: { status: string }) => day.status), ["settled", "open"]);
     assert.deepEqual(
       [treasury.days[0].roundId, treasury.days[0].lines, treasury.days[0].won, treasury.days[0].lost, treasury.days[0].pending],
       [1, 2, 2, 0, 0],
@@ -447,6 +448,14 @@ describe("api", { skip, concurrency: false }, () => {
     await seedRound(1, 2, new Date(Date.now() - 1000));
     await tick();
     assert.equal((await call("/rounds/1")).json.status, "cancelled");
+  });
+
+  it("shows today's bet at the pot it will place, still running, and nets nothing until it grades", async () => {
+    await seedRound(1, 2);
+    const { days, totals } = (await call("/treasury")).json;
+    // One SOL of daily fee at $100 a SOL: the open day's bet is $100 before anything is placed.
+    assert.deepEqual(days.map((day: { roundId: number; status: string; stakeUsdc: string }) => [day.roundId, day.status, day.stakeUsdc]), [[1, "open", "100000000"]]);
+    assert.deepEqual([totals.stakedUsdc, totals.gradedDays], ["0", 0]);
   });
 
   it("renames a voter and rejects bad names", async () => {

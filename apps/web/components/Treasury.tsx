@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { SPORT_LABELS, type TreasuryDay, type TreasuryView } from "@dao-bet/shared";
 import { money, openPotUsd, shortDate, sol, usdc } from "../lib/format";
+import { dayRows } from "../lib/treasuryDays";
 import { CountIn, Reveal, useInView } from "./Motion";
 import { PointsRing } from "./PointsRing";
 
@@ -109,15 +110,7 @@ const GHOST = [40, 62, 30, 75, 50, 88, 44, 66, 58, 80, 36, 70];
 function DayChart({ days }: { days: TreasuryDay[] }) {
   const { ref, shown } = useInView<HTMLDivElement>({ threshold: 0.3 });
   const [hover, setHover] = useState<number | null>(null);
-  const rows = useMemo(() => {
-    let running = 0;
-    return days.map((day) => {
-      const stake = usdc(day.stakeUsdc);
-      const back = day.pending === 0 ? usdc(day.returnedUsdc) : 0;
-      if (day.pending === 0) running += back - stake;
-      return { day, stake, back, net: running, open: day.pending > 0 };
-    });
-  }, [days]);
+  const rows = useMemo(() => dayRows(days), [days]);
 
   if (rows.length === 0) {
     return (
@@ -142,9 +135,9 @@ function DayChart({ days }: { days: TreasuryDay[] }) {
   const span = high - low || 1;
   const width = 100;
   const step = width / rows.length;
-  const line = rows
-    .map((row, index) => `${index === 0 ? "M" : "L"}${(index * step + step / 2).toFixed(2)},${(((high - row.net) / span) * 100).toFixed(2)}`)
-    .join(" ");
+  // The net line starts at break even on the left edge, so even a single day draws a line.
+  const level = (value: number) => (((high - value) / span) * 100).toFixed(2);
+  const line = [`M0,${level(0)}`, ...rows.map((row, index) => `L${(index * step + step / 2).toFixed(2)},${level(row.net)}`)].join(" ");
   const active = hover === null ? null : rows[hover];
 
   return (
@@ -196,7 +189,7 @@ function DayChart({ days }: { days: TreasuryDay[] }) {
               #{active.day.roundId} · {shortDate(active.day.endTs)}
             </p>
             <p className="mt-1 flex justify-between">
-              <span className="text-mute">Bet</span> <b>{money(active.stake)}</b>
+              <span className="text-mute">{active.day.status === "open" ? "Tonight's bet" : "Bet"}</span> <b>{money(active.stake)}</b>
             </p>
             <p className="flex justify-between">
               <span className="text-mute">Paid back</span> <b className="text-volt">{active.open ? "running" : money(active.back)}</b>
@@ -216,7 +209,7 @@ function DayChart({ days }: { days: TreasuryDay[] }) {
       </div>
       <div className="mt-2 flex justify-between text-[11px] text-mute">
         <span>{shortDate(rows[0].day.endTs)}</span>
-        <span>{shortDate(rows[rows.length - 1].day.endTs)}</span>
+        {rows.length > 1 ? <span>{shortDate(rows[rows.length - 1].day.endTs)}</span> : null}
       </div>
     </div>
   );

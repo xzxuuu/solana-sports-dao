@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ProposalView, RoundView } from "@dao-bet/shared";
+import type { ProposalView, RoundView, TreasuryDay } from "@dao-bet/shared";
 import { projectCrowd, sameAllocations, totalPoints } from "../lib/book";
 import { americanOdds, chance, conviction, dayNet, money, multiplier, priceMove, signed } from "../lib/format";
+import { dayRows } from "../lib/treasuryDays";
 
 function round(crowd: number[], voters: number): RoundView {
   return {
@@ -113,5 +114,35 @@ describe("dayNet", () => {
   it("shows a losing day as the full stake, and leaves pending bets out", () => {
     assert.equal(dayNet([{ status: "lost", stakeUsdc: "100000000", payoutUsdc: "0" }]), -100);
     assert.equal(dayNet([{ status: "pending", stakeUsdc: "100000000", payoutUsdc: "0" }]), 0);
+  });
+});
+
+describe("dayRows", () => {
+  const day = (roundId: number, status: TreasuryDay["status"], stake: string, returned: string, pending = 0): TreasuryDay => ({
+    roundId,
+    endTs: "2026-10-09T16:00:00.000Z",
+    status,
+    stakeUsdc: stake,
+    returnedUsdc: returned,
+    lines: 1,
+    won: 0,
+    lost: 0,
+    void: 0,
+    skipped: 0,
+    pending,
+  });
+
+  it("nets settled days, and leaves today's and in-play days running", () => {
+    const rows = dayRows([
+      day(1, "settled", "100000000", "0"),
+      day(2, "executed", "100000000", "0", 1),
+      day(3, "open", "120000000", "0"),
+    ]);
+    assert.deepEqual(rows.map((row) => [row.net, row.open]), [[-100, false], [-100, true], [-100, true]]);
+  });
+
+  it("keeps a single day's net, so the chart has a point to draw", () => {
+    const [row] = dayRows([day(1, "open", "199000000", "0")]);
+    assert.deepEqual([row.stake, row.back, row.net, row.open], [199, 0, 0, true]);
   });
 });

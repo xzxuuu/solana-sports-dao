@@ -29,7 +29,7 @@ import { roundDistribution } from "./payouts";
 import { pendingCarry } from "./carry";
 import { hourlyVolume, priceHistory } from "./polymarket/history";
 import { claimedRounds } from "./solana/treasury";
-import { solUsd } from "./prices";
+import { lamportsToUsdc, solUsd } from "./prices";
 
 type FullRound = Round & { proposals: Proposal[]; bets: Bet[] };
 
@@ -391,6 +391,23 @@ export function createApp(): Hono {
           winners += 1;
         }
       }
+    }
+    // Today's bet isn't placed until the form closes, so the day shows at the pot the close will bet, still running.
+    if (open) {
+      const planned = lamportsToUsdc(BigInt(open.dailyFeeLamports), await solUsd()) + (await pendingCarry(open.id));
+      days.push({
+        roundId: open.id,
+        endTs: open.endTs.toISOString(),
+        status: "open",
+        stakeUsdc: planned.toString(),
+        returnedUsdc: "0",
+        lines: 0,
+        won: 0,
+        lost: 0,
+        void: 0,
+        skipped: 0,
+        pending: 0,
+      });
     }
     const gradedDays = days.filter((day) => day.pending === 0 && day.lines > 0);
     const view: TreasuryView = {
