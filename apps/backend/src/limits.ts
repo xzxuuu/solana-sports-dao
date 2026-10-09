@@ -71,14 +71,12 @@ async function bodyVoter(c: Context): Promise<string | null> {
 }
 
 /**
- * Before a JSON write's signature is checked. A wallet's writes are not counted
- * here at all: anyone can name a wallet, so its budget is charged only once the
- * signature verifies. Everything else (practice ids, junk) shares the address
- * bucket, so it can't flood the server.
+ * Before a JSON write's signature is checked, every write counts against its
+ * visitor's address. The proxy supplies each visitor's real address, so this is
+ * per visitor, not shared. A wallet's own budget is charged on top, once its
+ * signature verifies.
  */
 export async function unverifiedKey(c: Context): Promise<string | null> {
-  const voter = await bodyVoter(c);
-  if (voter !== null && isVoterId(voter) && !isPracticeVoter(voter)) return null;
   return `addr:${clientAddress(c)}`;
 }
 

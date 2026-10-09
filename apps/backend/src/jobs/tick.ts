@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { config } from "../config";
 import { fetchCandidateGames, fetchPrices, fetchResults, sideResult, type CandidateGame } from "../polymarket/gamma";
 import { lamportsToUsdc, solUsd } from "../prices";
-import { executeLiveBook, liveFollowUp, syncLiveRound } from "../live";
+import { PLACING, executeLiveBook, liveFollowUp, syncLiveRound } from "../live";
 import { invalidateScoreboard } from "../api";
 import { isPlaceholderLogo, teamLogo } from "../logos";
 import { claimCarry } from "../carry";
@@ -123,6 +123,20 @@ async function refreshPrices(proposals: Proposal[], candidates: CandidateGame[])
     proposals.flatMap((proposal) => {
       const data = proposalUpdate(proposal, candidates);
       return data ? [prisma.proposal.update({ where: { id: proposal.id }, data })] : [];
+    }),
+  );
+  // A side that moved outside the candidate band stops being a candidate, so its price is read directly. Otherwise
+  // its lock price, and every score and preview built on it, would freeze at the last price inside the band.
+  const stranded = proposals.filter(
+    (proposal) => !candidates.some((game) => game.sides.some((side) => side.conditionId === proposal.conditionId && side.outcomeIndex === proposal.outcomeIndex)),
+  );
+  if (stranded.length === 0) return;
+  const quotes = await fetchPrices(stranded.map((proposal) => proposal.conditionId)).catch(() => new Map<string, number[]>());
+  await Promise.all(
+    stranded.flatMap((proposal) => {
+      const price = quotes.get(proposal.conditionId)?.[proposal.outcomeIndex];
+      if (price === undefined || !Number.isFinite(price) || price === proposal.price) return [];
+      return [prisma.proposal.update({ where: { id: proposal.id }, data: { price } })];
     }),
   );
 }
@@ -378,9 +392,9 @@ async function resolveResults(): Promise<void> {
     if (updates.length > 0) invalidateScoreboard();
   }
 
-  // A line is graded only once it was actually bought; until then it can still sit out.
+  // A line is graded only once it was actually bought. A line still being checked for a fill waits for that check.
   const pending = await prisma.bet.findMany({
-    where: { status: "pending", orderId: { not: null } },
+    where: { status: "pending", orderId: { not: null, notIn: [PLACING] } },
     include: { round: { include: { proposals: true } } },
   });
   for (const bet of pending) {

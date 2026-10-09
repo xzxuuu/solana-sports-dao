@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { PublicKey } from "@solana/web3.js";
@@ -15,6 +15,7 @@ import { TreasuryPanel } from "../../components/Treasury";
 import { associatedTokenAddress, claimAll, hexToBytes, useDaoProgram } from "../../lib/anchor";
 import { api } from "../../lib/api";
 import { LIVE, money, signed, usdc } from "../../lib/format";
+import { useTick } from "../../lib/useTick";
 import { readAuth, signText, useVoter } from "../../lib/voter";
 
 const GOVERNANCE_MINT = process.env.NEXT_PUBLIC_GOVERNANCE_MINT ?? "";
@@ -27,25 +28,43 @@ export default function WinningsPage() {
   const [treasury, setTreasury] = useState<TreasuryView | null>(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    api.treasury().then(setTreasury).catch(() => setTreasury(null));
-  }, []);
+  // Days settle while the page is open, so the figures are read again on a timer.
+  const tick = useTick(30_000);
 
   useEffect(() => {
-    if (!voter) return;
+    api.treasury().then(setTreasury).catch(() => setTreasury(null));
+  }, [tick]);
+
+  // Asked once: a declined read still shows the public parts (name, score); only open picks stay hidden.
+  const [auth, setAuth] = useState<Awaited<ReturnType<typeof readAuth>>>(undefined);
+  useEffect(() => {
+    if (!voter) {
+      setAuth(undefined);
+      return;
+    }
+    let live = true;
+    readAuth(voter, signMessage)
+      .catch(() => undefined)
+      .then((next) => live && setAuth(next));
+    return () => {
+      live = false;
+    };
+  }, [voter, signMessage]);
+
+  useEffect(() => {
+    if (!voter) {
+      setMe(null);
+      return;
+    }
     let current = true;
-    (async () => {
-      // Declining the read still shows the public parts (name, score); only open picks stay hidden.
-      const auth = await readAuth(voter, signMessage).catch(() => undefined);
-      await api
-        .me(voter, auth)
-        .then((next) => current && setMe(next))
-        .catch((err: unknown) => current && setError(err instanceof Error ? err.message : "Your season didn't load."));
-    })();
+    api
+      .me(voter, auth)
+      .then((next) => current && setMe(next))
+      .catch((err: unknown) => current && setError(err instanceof Error ? err.message : "Your season didn't load."));
     return () => {
       current = false;
     };
-  }, [voter, signMessage]);
+  }, [voter, auth, tick]);
 
   const picks = me?.rounds.flatMap((round) => round.picks ?? []) ?? [];
   const graded = picks.filter((pick) => pick.result === "won" || pick.result === "lost");
@@ -186,14 +205,19 @@ function Collect() {
 
   const [claimError, setClaimError] = useState("");
 
+  const wallet = publicKey ? publicKey.toBase58() : null;
+  const walletRef = useRef(wallet);
+  walletRef.current = wallet;
+  const tick = useTick(30_000);
+
   // A wallet switch can leave an older request in flight; its answer must not land on the new wallet.
   useEffect(() => {
     let current = true;
-    // Drop the previous wallet's claims straight away: a click before the new answer lands must not spend them.
-    setClaim(null);
+    // Another wallet's claims are dropped straight away: a click before the new answer lands must not spend them.
+    setClaim((previous) => (previous && previous.wallet === wallet ? previous : null));
     setClaimError("");
     api
-      .claim(publicKey?.toBase58())
+      .claim(wallet ?? undefined)
       .then((next) => current && setClaim(next))
       .catch(() => {
         if (!current) return;
@@ -203,7 +227,7 @@ function Collect() {
     return () => {
       current = false;
     };
-  }, [publicKey]);
+  }, [wallet, tick]);
 
   useEffect(() => {
     let current = true;
@@ -229,6 +253,9 @@ function Collect() {
       return;
     }
     setBusy(true);
+    const clicked = publicKey.toBase58();
+    // Answers for a wallet that's no longer connected are dropped, so one wallet's claims never show as another's.
+    const stillHere = () => walletRef.current === clicked;
     try {
       // One wallet approval covers every outstanding day.
       await claimAll({
@@ -241,15 +268,15 @@ function Collect() {
       setMessage(`Collected ${money(usdc(claim.claimableUsdc))}.`);
       // A failed re-read must not turn the success message into an error, and must not leave collected days clickable.
       await api
-        .claim(publicKey.toBase58())
-        .then(setClaim)
-        .catch(() => setClaim(null));
+        .claim(clicked)
+        .then((next) => stillHere() && setClaim(next))
+        .catch(() => stillHere() && setClaim(null));
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "The claim didn't go through.");
       // Some rounds may have paid before the failure. Re-read what's still owed so a retry skips them.
       await api
-        .claim(publicKey.toBase58())
-        .then(setClaim)
+        .claim(clicked)
+        .then((next) => stillHere() && setClaim(next))
         .catch(() => undefined);
     } finally {
       setBusy(false);

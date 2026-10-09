@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { backendTarget } from "../../../lib/proxy";
 
 /**
  * The API proxy. It used to be a rewrite, which can't say who the visitor is.
@@ -11,7 +12,8 @@ const BACKEND = process.env.BACKEND_URL ?? "http://127.0.0.1:8787";
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }): Promise<Response> {
   const { path } = await context.params;
-  const target = new URL(`/${path.join("/")}${request.nextUrl.search}`, BACKEND);
+  const target = backendTarget(BACKEND, path, request.nextUrl.search);
+  if (!target) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: { "content-type": "application/json" } });
 
   const headers = new Headers({ accept: request.headers.get("accept") ?? "application/json" });
   const type = request.headers.get("content-type");

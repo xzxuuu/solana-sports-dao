@@ -86,8 +86,10 @@ export async function placeOutcomeBuy(request: BuyRequest): Promise<{ orderId: s
     { tickSize, negRisk: request.negRisk },
     clob.OrderType.FOK,
   );
-  if (!response.success || !response.orderID) {
+  if (!response.success) {
     throw new OrderKilledError(`order for ${request.tokenId} didn't fill: ${response.errorMsg || response.status || "no reason given"}`);
   }
+  // Accepted without an id: it may have matched, so this isn't a kill. The line stays marked for the wallet check.
+  if (!response.orderID) throw new Error(`order for ${request.tokenId} was accepted without an id`);
   return { orderId: response.orderID };
 }

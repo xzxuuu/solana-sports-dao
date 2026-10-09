@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { useTick } from "../../lib/useTick";
 import { useEffect, useState } from "react";
 import type { LeaderRow, MeView, RoundView, StatsView } from "@dao-bet/shared";
 import { CountUp } from "../../components/CountUp";
@@ -27,15 +28,14 @@ export default function ResultsPage() {
   const [me, setMe] = useState<MeView | null>(null);
   const [auth, setAuth] = useState<Awaited<ReturnType<typeof readAuth>>>(undefined);
   // Results refresh on a timer, so a round that locks while the tab is open turns into its results without a reload.
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const timer = window.setInterval(() => setTick((count) => count + 1), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const tick = useTick(30_000);
 
   // Asked once: a declined read still shows the public parts (name, score); only open picks stay hidden.
   useEffect(() => {
-    if (!voter) return;
+    if (!voter) {
+      setAuth(undefined);
+      return;
+    }
     let live = true;
     readAuth(voter, signMessage)
       .catch(() => undefined)
@@ -46,7 +46,11 @@ export default function ResultsPage() {
   }, [voter, signMessage]);
 
   useEffect(() => {
-    if (!voter) return;
+    // Another wallet's season never stays on screen after a disconnect or a switch.
+    if (!voter) {
+      setMe(null);
+      return;
+    }
     let live = true;
     api
       .me(voter, auth)

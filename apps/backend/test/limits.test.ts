@@ -43,11 +43,11 @@ describe("write rate-limit keys", () => {
   const WALLET = "68vHwqmN3kXcV915CEakAW6ejVqDPJePc7g5gK5d3C18";
   const PRACTICE = "test:5ba11ed0-0000-4000-8000-00000000000f";
 
-  it("doesn't charge a wallet's writes before its signature is checked", async () => {
-    assert.equal(await unverifiedKey(ctx({ "x-forwarded-for": "203.0.113.7" }, { voter: WALLET })), null);
+  it("counts a wallet's unsigned writes against the visitor who sent them, before any lookup", async () => {
+    assert.equal(await unverifiedKey(ctx({ "x-forwarded-for": "203.0.113.7" }, { voter: WALLET })), "addr:203.0.113.7");
   });
 
-  it("charges unsigned practice ids and junk to the shared address", async () => {
+  it("charges unsigned practice ids and junk to the visitor's address", async () => {
     assert.equal(await unverifiedKey(ctx({ "x-forwarded-for": "203.0.113.7" }, { voter: PRACTICE })), "addr:203.0.113.7");
     assert.equal(await unverifiedKey(ctx({ "x-forwarded-for": "203.0.113.7" }, { voter: "nope" })), "addr:203.0.113.7");
   });

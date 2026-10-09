@@ -34,6 +34,8 @@ export default function BoardPage() {
   const [mine, setMine] = useState<Allocations>({});
   const [focus, setFocus] = useState<Record<number, number>>({});
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  // Whether the saved card is actually known: a wallet that declined the read has a card on the server we can't see.
+  const [savedVisible, setSavedVisible] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const { ms } = useCountdown(round?.endTs ?? null);
@@ -45,6 +47,11 @@ export default function BoardPage() {
     if (!voter || !round) return;
     const key = `${voter}:${round.roundId}`;
     if (loadedFor === key) return;
+    // A new wallet or day starts empty, right away, so nothing of the last one stays on screen while this loads.
+    setSaved({});
+    setMine({});
+    setFocus({});
+    setSavedVisible(false);
     let cancelled = false;
     (async () => {
       const auth = await readAuth(voter, signMessage).catch(() => undefined);
@@ -54,6 +61,7 @@ export default function BoardPage() {
         setSaved(ballot.allocations);
         setMine(ballot.allocations);
         setFocus({});
+        setSavedVisible(true);
         setName(ballot.name);
         setWeight(Number(ballot.weight) || 1);
         setLoadedFor(key);
@@ -100,7 +108,11 @@ export default function BoardPage() {
   // A remembered sport that isn't on today's slate falls back to everything.
   const activeSport = sport && sports.some(([key]) => key === sport) ? sport : null;
   const shown = activeSport ? ranked.filter((game) => game.sport === activeSport) : ranked;
-  const projected = useMemo(() => (round ? projectCrowd(round, saved, mine, weight) : []), [round, saved, mine, weight]);
+  // Without the saved card in view, a projection would count it twice, so the room is shown as the server has it.
+  const projected = useMemo(
+    () => (round ? (savedVisible || !isWallet ? projectCrowd(round, saved, mine, weight) : round.proposals) : []),
+    [round, saved, mine, weight, savedVisible, isWallet],
+  );
   // Hidden until enough people have picked: a projection off the server's zeros would read as the room backing you.
   const crowd = useMemo(() => new Map(round?.roomShown ? projected.map((proposal) => [proposal.index, proposal.crowd]) : []), [projected, round?.roomShown]);
   const total = totalPoints(mine);
@@ -186,6 +198,8 @@ export default function BoardPage() {
       return;
     }
     if (!round || !voter || total !== 100) return;
+    // Nothing is saved until this wallet's card has loaded (or failed to, with the warning shown), so one wallet's picks can't go out under another's signature.
+    if (loadedFor !== `${voter}:${round.roundId}`) return;
     setSaving(true);
     try {
       if (isWallet) {

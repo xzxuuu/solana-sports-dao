@@ -424,6 +424,20 @@ describe("live follow-up", { skip, concurrency: false }, () => {
     assert.equal(world.orders.length, 1, "the order that never matched is sent again");
   });
 
+  it("keeps carry a funding round has claimed out of later rounds' budgets", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    // Round 60 claimed $5 of carry, and its bridge hasn't delivered yet. Only that carry is in the wallet.
+    await liveRound(60, 10n * USDC, []);
+    await prisma.round.update({ where: { id: 60 }, data: { carryInUsdc: (5n * USDC).toString() } });
+    await liveRound(61, 4n * USDC, [{ share: 1, startsIn: SOON }]);
+    world.collateral = 5n * USDC;
+    await live.liveFollowUp();
+    assert.equal((await execution(61)).budgetUsdc, null, "round 61 may not spend round 60's carry");
+    assert.equal((await execution(60)).budgetUsdc, null);
+    assert.match((await execution(60)).detail ?? "", /waiting for the bridge/);
+  });
+
   it("records a partly funded day's stakes at what the wallet actually set aside", async () => {
     const { world, io } = fakeWorld();
     live.useLiveIo(io);

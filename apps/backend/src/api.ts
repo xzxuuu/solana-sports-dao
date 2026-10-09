@@ -256,6 +256,7 @@ export function createApp(): Hono {
     // Practice ids are bearer secrets for a browser, and they mean nothing once the token is live.
     if (config.executionMode === "live" && isPracticeVoter(voter)) return c.json({ error: "Connect a wallet to pick a name." }, 403);
     // Wallet addresses are public, so renaming one takes that wallet's signature.
+    let signedName: Date | null = null;
     if (!isPracticeVoter(voter)) {
       const at = verifyName(voter, name, body?.signedAt, body?.signature, body?.site);
       if (typeof at === "string") return c.json({ error: at }, 401);
@@ -264,8 +265,16 @@ export function createApp(): Hono {
         c.header("Retry-After", String(wait));
         return c.json({ error: TOO_FAST }, 429);
       }
+      signedName = at;
+      // A rename signed earlier than the name now saved is a replay of an older one, so it can't take effect.
+      const saved = await prisma.voter.findUnique({ where: { id: voter }, select: { nameSignedAt: true } });
+      if (saved?.nameSignedAt && at <= saved.nameSignedAt) return c.json({ error: "A newer name from this wallet is already saved." }, 409);
     }
-    await prisma.voter.upsert({ where: { id: voter }, create: { id: voter, name }, update: { name } });
+    await prisma.voter.upsert({
+      where: { id: voter },
+      create: { id: voter, name, nameSignedAt: signedName },
+      update: { name, nameSignedAt: signedName ?? undefined },
+    });
     invalidateScoreboard();
     return c.json({ name });
   });
@@ -554,7 +563,8 @@ async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundVi
       openPrice: proposal.openPrice ?? proposal.price,
       volume: proposal.volume,
       addedAt: proposal.addedAt.toISOString(),
-      crowd: roomShown ? round2(proposal.crowd) : 0,
+      // Unrounded, so the Ticket's preview runs the same rule on the same numbers the book will.
+      crowd: roomShown ? proposal.crowd : 0,
       result: proposal.result,
       polymarketUrl: proposal.polymarketUrl,
     })),

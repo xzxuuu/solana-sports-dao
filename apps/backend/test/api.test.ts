@@ -25,6 +25,8 @@ const A = "test:aaaaaaaa-0000-4000-8000-000000000001";
 const B = "test:bbbbbbbb-0000-4000-8000-000000000002";
 const C = "test:cccccccc-0000-4000-8000-000000000003";
 const cid = (n: number) => n.toString(16).padStart(64, "0");
+/** A board's room shares, to two decimals, as a reader sees them. The numbers themselves are unrounded. */
+const shares = (view: { proposals: { crowd: number }[] }) => view.proposals.map((proposal) => Math.round(proposal.crowd * 100) / 100);
 /** The site a read proof is signed for. It is in SITE_HOSTS for the test run. */
 const SITE = "localhost:3000";
 const D = "test:dddddddd-0000-4000-8000-000000000004";
@@ -200,14 +202,14 @@ describe("api", { skip, concurrency: false }, () => {
     assert.equal(hidden.voters, 2);
     assert.equal(hidden.roomShown, false, "two pickers don't open the room");
     assert.deepEqual(
-      hidden.proposals.map((proposal: { crowd: number }) => proposal.crowd),
+      shares(hidden),
       [0, 0, 0, 0, 0, 0],
       "one picker's card can't be read off the room",
     );
     const view = (await call("/ballot", { voter: D, allocations: { 0: 100 } })).json;
     assert.equal(view.roomShown, true, "three pickers open the room");
     assert.deepEqual(
-      view.proposals.map((proposal: { crowd: number }) => proposal.crowd),
+      shares(view),
       [53.33, 16.67, 30, 0, 0, 0],
     );
     const ballot = (await call(`/ballot?voter=${A}`)).json;
@@ -545,6 +547,21 @@ describe("api", { skip, concurrency: false }, () => {
       assert.equal((await call("/voter/name", rename)).status, 401, "a rename signed on another site");
     });
 
+    it("never lets a rename signed earlier replace a newer one", async () => {
+      const older = new Date(Date.now() - 60_000).toISOString();
+      const newer = new Date().toISOString();
+      const rename = (name: string, signedAt: string) => ({
+        voter: whale.publicKey.toBase58(),
+        name,
+        signedAt,
+        site: SITE,
+        signature: sign(whale, nameMessage({ name, signedAt, site: SITE })),
+      });
+      assert.equal((await call("/voter/name", rename("Newer Name", newer))).status, 200);
+      assert.equal((await call("/voter/name", rename("Older Name", older))).status, 409, "a replayed older rename");
+      assert.equal((await call(`/me?voter=${whale.publicKey.toBase58()}`)).json.name, "Newer Name");
+    });
+
     it("never lets an older signature overwrite a newer card", async () => {
       await seedSnapshot();
       const older = card(whale, { "0": 100 }, new Date(Date.now() - 60_000).toISOString());
@@ -568,7 +585,7 @@ describe("api", { skip, concurrency: false }, () => {
       // Three pickers open it: 300 and 100 on side 0, and 100 split across sides 1 and 2, out of 500 in all.
       const view = (await call("/ballot", card(dove, { "0": 100 }))).json;
       assert.equal(view.roomShown, true);
-      assert.deepEqual(view.proposals.map((proposal: { crowd: number }) => proposal.crowd), [80, 10, 10, 0]);
+      assert.deepEqual(shares(view), [80, 10, 10, 0]);
       assert.equal(view.crowdWeight, 500);
       assert.equal((await call(`/ballot?voter=${minnow.publicKey.toBase58()}`)).json.weight, "100");
 
@@ -663,7 +680,7 @@ describe("api", { skip, concurrency: false }, () => {
       assert.equal(view.crowdWeight, 300);
       // One picker: the room stays hidden, so the balance drop shows in the weight, not in percentages.
       assert.equal(view.roomShown, false);
-      assert.deepEqual(view.proposals.map((proposal: { crowd: number }) => proposal.crowd), [0, 0, 0, 0]);
+      assert.deepEqual(shares(view), [0, 0, 0, 0]);
       // Buying back in later doesn't restore the weight.
       assert.equal(await holders.takeDueChecks(1, balances([[holder, 300n], [flipper, 5_000n]]), round.endTs.getTime()), RANDOM_SAMPLES - 1);
       assert.equal((await file(flipper, { "2": 100 })).status, 403);

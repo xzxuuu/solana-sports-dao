@@ -2,6 +2,7 @@
 
 import { CONVICTION_FLOOR, MAX_FILLED_LINES, ROOM_OPENS_AT_PICKERS, buildBook, type BetView, type ProposalView, type RoundView } from "@dao-bet/shared";
 import { readable } from "../lib/color";
+import { serverNow } from "../lib/clock";
 import { money, openPotUsd, sol, usdc } from "../lib/format";
 import { Icon } from "./Icon";
 import { TeamBadge } from "./TeamBadge";
@@ -36,6 +37,8 @@ export function Ticket({
 }) {
   const source = proposals ?? round.proposals;
   const byIndex = new Map(source.map((proposal) => [proposal.index, proposal]));
+  // The close books only games that haven't started, so the preview counts only those too.
+  const ahead = source.filter((proposal) => new Date(proposal.gameStart).getTime() > serverNow());
   const placed = round.bets.length > 0;
   // Until the room is shown, a preview would be built from one person's card, so none is drawn.
   const hidden = !placed && !round.roomShown;
@@ -50,7 +53,7 @@ export function Ticket({
         const stakeUsd = usdc(bet.stakeUsdc);
         return [{ proposal, crowd: bet.crowd, share: bet.stakeShare, stakeUsd, winUsd: stakeUsd / bet.entryPrice, status: bet.status, payoutUsd: usdc(bet.payoutUsdc), filled: bet.filled }];
       })
-    : buildBook(source).flatMap((line) => {
+    : buildBook(ahead).flatMap((line) => {
         const proposal = byIndex.get(line.index);
         if (!proposal) return [];
         const stakeUsd = potUsd * line.stakeShare;
@@ -59,7 +62,7 @@ export function Ticket({
 
   const near = placed || hidden
     ? []
-    : source
+    : ahead
         .filter((proposal) => proposal.crowd > 0 && !lines.some((line) => line.proposal.index === proposal.index))
         .sort((a, b) => b.crowd - a.crowd)
         .slice(0, 3);

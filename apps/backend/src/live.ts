@@ -97,6 +97,10 @@ export async function executeLiveBook(round: Round & { proposals: Proposal[] }):
   if ("open" in existing.status) {
     // An empty tally is still a tally: once posted, record_tally refuses a second, so this must key on the chain's flag.
     if (!existing.tallied) {
+      // A ballot that passed the deadline may still be committing. Wait for it, so the tally reads every card that was accepted.
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BigInt(round.id)})`;
+      });
       // Weights are final only after the closing balance check.
       await takeClosingCheck(round.id, readGovernanceBalances);
       await publishSnapshotRoot(round.id);
@@ -227,9 +231,10 @@ function betAmount(budget: bigint, bet: Bet): bigint {
   return (((budget * BigInt(Math.round(bet.stakeShare * 1_000_000))) / 1_000_000n) / CENT) * CENT;
 }
 
-const PLACING = "placing";
+/** A line whose order was sent but not yet confirmed. Exported so grading knows to leave it for the wallet check. */
+export const PLACING = "placing";
 /** A line that sent an order waits this long on the trades feed before it may be sent again, so a fill that's still matching isn't bought twice. */
-const PLACING_RECHECK_MS = 3 * 60_000;
+const PLACING_RECHECK_MS = 10 * 60_000;
 
 /**
  * Collateral already spoken for by other live rounds. A round's unspent budget
@@ -244,6 +249,8 @@ async function reservedByOtherRounds(roundId: number): Promise<bigint> {
   });
   let reserved = 0n;
   for (const other of others) {
+    // Carry a round has claimed but not yet budgeted is already in the wallet and is its money, not anyone else's.
+    if (other.budgetUsdc === null) reserved += BigInt(other.round.carryInUsdc);
     // A round whose leftovers a later round already claimed as carry budgets them itself.
     if (other.round.carriedIntoId !== null) continue;
     let winnings = 0n;
@@ -284,7 +291,11 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
     // within half of the estimate has landed.
     const carry = BigInt(round.carryInUsdc);
     const bridged = available > carry ? available - carry : 0n;
-    if (bridged * 2n < expected - carry) return;
+    if (bridged * 2n < expected - carry) {
+      // Say what the round is waiting for, so a day that never funds is visible rather than silently stuck.
+      await prisma.execution.update({ where: { roundId: round.id }, data: { detail: "waiting for the bridge to deliver this day's stake" } });
+      return;
+    }
     budget = available < expected ? available : expected;
     held = budget;
     // Fixed once, so lines bought hours apart all split the same amount.

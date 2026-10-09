@@ -151,6 +151,8 @@ model Voter {
   id        String   @id
   name      String
   createdAt DateTime @default(now())
+  /// When the wallet's current name was signed. A rename signed before this can't replace it.
+  nameSignedAt DateTime?
 }
 
 /// One funded line of a round's book.

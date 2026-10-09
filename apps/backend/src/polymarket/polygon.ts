@@ -1,4 +1,4 @@
-import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseAbi, parseTransaction } from "viem";
+import { TransactionReceiptNotFoundError, createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseAbi, parseTransaction } from "viem";
 import { polygon } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
 import { config } from "../config";
@@ -55,9 +55,23 @@ export async function signCollateralTransfer(to: string, amount: bigint): Promis
 /** The transfer mined but failed on chain, so no money moved and its nonce is used up. */
 export class TransferReverted extends Error {}
 
+/**
+ * The receipt, or null only when the chain has none for this hash. A lookup that
+ * fails (the RPC is down) throws instead: reading that as "no receipt" would let a
+ * transfer that already mined be signed and sent again.
+ */
+async function receiptOrNull(hash: `0x${string}`) {
+  try {
+    return await polygonClients().reader.getTransactionReceipt({ hash });
+  } catch (error) {
+    if (error instanceof TransactionReceiptNotFoundError) return null;
+    throw error;
+  }
+}
+
 export async function sendSigned(raw: `0x${string}`, hash: `0x${string}`): Promise<"mined" | "stale"> {
   const { account, reader } = polygonClients();
-  const receipt = await reader.getTransactionReceipt({ hash }).catch(() => null);
+  const receipt = await receiptOrNull(hash);
   if (receipt) {
     if (receipt.status !== "success") throw new TransferReverted(`polygon transaction ${hash} reverted`);
     return "mined";
@@ -67,7 +81,7 @@ export async function sendSigned(raw: `0x${string}`, hash: `0x${string}`): Promi
   } catch (error) {
     const { nonce } = parseTransaction(raw);
     const used = await reader.getTransactionCount({ address: account.address, blockTag: "latest" });
-    if (nonce !== undefined && used > nonce && !(await reader.getTransactionReceipt({ hash }).catch(() => null))) return "stale";
+    if (nonce !== undefined && used > nonce && !(await receiptOrNull(hash))) return "stale";
     // Already known to the node is fine; anything else is a real failure.
     if (!/already known|known transaction/i.test(String(error))) throw error;
   }
