@@ -10,6 +10,7 @@ function round(crowd: number[], voters: number): RoundView {
     status: "open",
     startTs: "",
     endTs: "",
+    roomShown: true,
     voters,
     crowdWeight: voters,
     sampleCommit: "",

@@ -25,6 +25,9 @@ const A = "test:aaaaaaaa-0000-4000-8000-000000000001";
 const B = "test:bbbbbbbb-0000-4000-8000-000000000002";
 const C = "test:cccccccc-0000-4000-8000-000000000003";
 const cid = (n: number) => n.toString(16).padStart(64, "0");
+/** The site a read proof is signed for. It is in SITE_HOSTS for the test run. */
+const SITE = "localhost:3000";
+const D = "test:dddddddd-0000-4000-8000-000000000004";
 
 /** Resolved markets the stubbed Gamma will report, keyed by bare condition id. */
 const resolved = new Map<string, [string, string]>();
@@ -193,11 +196,19 @@ describe("api", { skip, concurrency: false }, () => {
     await seedRound(1, 3);
     await call("/ballot", { voter: A, allocations: { 0: 100 } });
     await call("/ballot", { voter: A, allocations: { 0: 60, 2: 40 } });
-    const view = (await call("/ballot", { voter: B, allocations: { 1: 50, 2: 50 } })).json;
-    assert.equal(view.voters, 2);
+    const hidden = (await call("/ballot", { voter: B, allocations: { 1: 50, 2: 50 } })).json;
+    assert.equal(hidden.voters, 2);
+    assert.equal(hidden.roomShown, false, "two pickers don't open the room");
+    assert.deepEqual(
+      hidden.proposals.map((proposal: { crowd: number }) => proposal.crowd),
+      [0, 0, 0, 0, 0, 0],
+      "one picker's card can't be read off the room",
+    );
+    const view = (await call("/ballot", { voter: D, allocations: { 0: 100 } })).json;
+    assert.equal(view.roomShown, true, "three pickers open the room");
     assert.deepEqual(
       view.proposals.map((proposal: { crowd: number }) => proposal.crowd),
-      [30, 25, 45, 0, 0, 0],
+      [53.33, 16.67, 30, 0, 0, 0],
     );
     const ballot = (await call(`/ballot?voter=${A}`)).json;
     assert.deepEqual(ballot.allocations, { "0": 60, "2": 40 });
@@ -387,16 +398,16 @@ describe("api", { skip, concurrency: false }, () => {
     const voter = wallet.publicKey.toBase58();
     const allocations = { "0": 100 };
     const signedAt = new Date().toISOString();
-    const sign = (keys: Keypair, at: string) =>
-      Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt: at })), keys.secretKey.slice(0, 32))).toString("base64");
+    const sign = (keys: Keypair, at: string, site = SITE) =>
+      Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt: at, site })), keys.secretKey.slice(0, 32))).toString("base64");
     await call("/ballot", { voter, allocations, signedAt, signature: Buffer.from(ed25519.sign(new TextEncoder().encode(ballotMessage({ roundId: 1, allocations, signedAt })), wallet.secretKey.slice(0, 32))).toString("base64") });
-    const query = (extra?: { signedAt: string; signature: string }) => `?${new URLSearchParams({ voter, ...(extra ?? {}) }).toString()}`;
+    const query = (extra?: { signedAt: string; signature: string }) => `?${new URLSearchParams({ voter, site: SITE, ...(extra ?? {}) }).toString()}`;
 
     // Picks stay private while the day is open: no signature, a stranger's signature, or a stale one all see nothing.
     assert.equal((await call(`/ballot${query()}`)).json.allocations, null);
     assert.equal((await call(`/me${query()}`)).json.rounds[0].picks, null);
     const stranger = Keypair.generate();
-    const forged = { signedAt, signature: Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt })), stranger.secretKey.slice(0, 32))).toString("base64") };
+    const forged = { signedAt, signature: Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt, site: SITE })), stranger.secretKey.slice(0, 32))).toString("base64") };
     assert.equal((await call(`/ballot${query(forged)}`)).json.allocations, null);
     const old = new Date(Date.now() - 2 * 24 * HOUR).toISOString();
     assert.equal((await call(`/ballot${query({ signedAt: old, signature: sign(wallet, old) })}`)).json.allocations, null);
@@ -404,6 +415,10 @@ describe("api", { skip, concurrency: false }, () => {
     // The wallet's own signed read shows its picks.
     const mine = { signedAt, signature: sign(wallet, signedAt) };
     assert.deepEqual((await call(`/ballot${query(mine)}`)).json.allocations, allocations);
+    // A proof signed for another site is refused, even though the wallet really signed it.
+    const elsewhere = sign(wallet, signedAt, "evil.example");
+    const onOtherSite = new URLSearchParams({ voter, site: "evil.example", signedAt, signature: elsewhere });
+    assert.equal((await call(`/ballot?${onOtherSite}`)).json.allocations, null, "a proof for another site is refused");
     assert.equal((await call(`/me${query(mine)}`)).json.rounds[0].picks.length, 1);
 
     // Practice browsers keep their secret id and see their own picks as before.
@@ -444,6 +459,7 @@ describe("api", { skip, concurrency: false }, () => {
     const whale = Keypair.generate();
     const minnow = Keypair.generate();
     const outsider = Keypair.generate();
+    const dove = Keypair.generate();
     const sign = (keypair: Keypair, text: string) =>
       Buffer.from(ed25519.sign(new TextEncoder().encode(text), keypair.secretKey.slice(0, 32))).toString("base64");
     const card = (keypair: Keypair, allocations: Record<string, number>, signedAt = new Date().toISOString(), roundId = 1) => ({
@@ -505,24 +521,28 @@ describe("api", { skip, concurrency: false }, () => {
       // Reading your own open picks takes a signed read from the wallet.
       const at = new Date().toISOString();
       const voter = whale.publicKey.toBase58();
-      const signature = Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt: at })), whale.secretKey.slice(0, 32))).toString("base64");
-      const params = new URLSearchParams({ voter, signedAt: at, signature });
+      const signature = Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt: at, site: SITE })), whale.secretKey.slice(0, 32))).toString("base64");
+      const params = new URLSearchParams({ voter, site: SITE, signedAt: at, signature });
       assert.deepEqual((await call(`/ballot?${params}`)).json.allocations, { "2": 100 });
     });
 
     it("weighs each card by snapshot balance and publishes every card after the lock", async () => {
       await seedSnapshot();
+      await prisma.holderSnapshot.create({ data: { roundId: 1, wallet: dove.publicKey.toBase58(), amount: "100" } });
       await call("/ballot", card(whale, { "0": 100 }));
-      const view = (await call("/ballot", card(minnow, { "1": 50, "2": 50 }))).json;
-      // 300 on side 0, 100 split across sides 1 and 2: the whale's side holds 75% of the weight.
-      assert.deepEqual(view.proposals.map((proposal: { crowd: number }) => proposal.crowd), [75, 12.5, 12.5, 0]);
-      assert.equal(view.crowdWeight, 400);
+      const two = (await call("/ballot", card(minnow, { "1": 50, "2": 50 }))).json;
+      assert.equal(two.roomShown, false, "two pickers keep the room hidden");
+      // Three pickers open it: 300 and 100 on side 0, and 100 split across sides 1 and 2, out of 500 in all.
+      const view = (await call("/ballot", card(dove, { "0": 100 }))).json;
+      assert.equal(view.roomShown, true);
+      assert.deepEqual(view.proposals.map((proposal: { crowd: number }) => proposal.crowd), [80, 10, 10, 0]);
+      assert.equal(view.crowdWeight, 500);
       assert.equal((await call(`/ballot?voter=${minnow.publicKey.toBase58()}`)).json.weight, "100");
 
       assert.equal((await call("/rounds/1/cards")).status, 409, "cards stay unpublished while the form is open");
       await prisma.round.update({ where: { id: 1 }, data: { status: "executed" } });
       const { cards } = (await call("/rounds/1/cards")).json;
-      assert.equal(cards.length, 2);
+      assert.equal(cards.length, 3);
       for (const entry of cards) {
         const ok = ed25519.verify(Buffer.from(entry.signature, "base64"), new TextEncoder().encode(entry.message), new PublicKey(entry.voter).toBytes());
         assert.ok(ok, "every published card verifies against its wallet");
@@ -607,7 +627,9 @@ describe("api", { skip, concurrency: false }, () => {
       assert.equal(await holders.takeDueChecks(1, balances([[holder, 300n], [flipper, 0n]]), first), 1);
       const view = (await call("/rounds/current")).json;
       assert.equal(view.crowdWeight, 300);
-      assert.deepEqual(view.proposals.map((proposal: { crowd: number }) => proposal.crowd), [100, 0, 0, 0]);
+      // One picker: the room stays hidden, so the balance drop shows in the weight, not in percentages.
+      assert.equal(view.roomShown, false);
+      assert.deepEqual(view.proposals.map((proposal: { crowd: number }) => proposal.crowd), [0, 0, 0, 0]);
       // Buying back in later doesn't restore the weight.
       assert.equal(await holders.takeDueChecks(1, balances([[holder, 300n], [flipper, 5_000n]]), round.endTs.getTime()), RANDOM_SAMPLES - 1);
       assert.equal((await file(flipper, { "2": 100 })).status, 403);

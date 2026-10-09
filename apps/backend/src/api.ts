@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import type { Bet, Proposal, Round } from "@prisma/client";
 import { createHash } from "node:crypto";
 import {
+  ROOM_OPENS_AT_PICKERS,
   canBeBet,
   cleanNickname,
   nicknameFor,
@@ -116,7 +117,7 @@ export function createApp(): Hono {
       : [[], null];
     const weight = isPracticeVoter(voter) || !round ? 1n : await walletWeight(round.id, voter);
     // Picks are private until the day locks: only the wallet that signed a read may see its open picks.
-    const visible = !round || mayReadPicks(voter, c.req.query("signedAt"), c.req.query("signature"));
+    const visible = !round || mayReadPicks(voter, c.req.query("signedAt"), c.req.query("signature"), c.req.query("site"));
     const view: BallotView = {
       voter,
       name: await voterName(voter),
@@ -274,7 +275,7 @@ export function createApp(): Hono {
     const rounds = await prisma.round.findMany({ where: { id: { in: roundIds } }, include: { proposals: true }, orderBy: { id: "desc" } });
     const ranking = await scoreboard();
     const position = ranking.findIndex((row) => row.voter === voter);
-    const mayRead = mayReadPicks(voter, c.req.query("signedAt"), c.req.query("signature"));
+    const mayRead = mayReadPicks(voter, c.req.query("signedAt"), c.req.query("signature"), c.req.query("site"));
     const view: MeView = {
       name: await voterName(voter),
       score: position >= 0 ? ranking[position].view.score : 0,
@@ -483,12 +484,15 @@ function biddable(round: Pick<Round, "endTs"> & { proposals: Proposal[] }): Prop
 
 async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundView> {
   turnout ??= (await voterCounts([round.id])).get(round.id) ?? { voters: 0, weight: 0 };
+  // Until enough people have picked, an open day's room numbers would be one person's card, so they stay hidden.
+  const roomShown = round.status !== "open" || turnout.voters >= ROOM_OPENS_AT_PICKERS;
   return {
     roundId: round.id,
     status: round.status,
     startTs: round.startTs.toISOString(),
     endTs: round.endTs.toISOString(),
     voters: turnout.voters,
+    roomShown,
     crowdWeight: turnout.weight,
     sampleCommit: round.sampleCommit,
     treasuryLamports: round.treasuryLamports,
@@ -520,7 +524,7 @@ async function toRoundView(round: FullRound, turnout?: Turnout): Promise<RoundVi
       openPrice: proposal.openPrice ?? proposal.price,
       volume: proposal.volume,
       addedAt: proposal.addedAt.toISOString(),
-      crowd: round2(proposal.crowd),
+      crowd: roomShown ? round2(proposal.crowd) : 0,
       result: proposal.result,
       polymarketUrl: proposal.polymarketUrl,
     })),

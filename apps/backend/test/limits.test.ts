@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { config } from "../src/config";
 import { clientAddress, practiceKey, unverifiedKey, windowLimit } from "../src/limits";
 
 /** Just enough of a Hono context for the limiter helpers. */
@@ -20,6 +21,21 @@ describe("client address for rate limits", () => {
 
   it("falls back to a shared bucket when no header is present", () => {
     assert.equal(clientAddress(ctx({})), "local");
+  });
+});
+
+describe("the web proxy's visitor address", () => {
+  it("is trusted only when the proxy presents the shared secret", () => {
+    const saved = config.proxySecret;
+    config.proxySecret = "secret-for-tests";
+    try {
+      const visitor = { "x-lockroom-visitor": "203.0.113.50" };
+      assert.equal(clientAddress(ctx({ "x-lockroom-proxy": "secret-for-tests", ...visitor })), "203.0.113.50");
+      assert.equal(clientAddress(ctx({ "x-lockroom-proxy": "guess", "x-forwarded-for": "198.51.100.2", ...visitor })), "198.51.100.2", "a wrong secret is ignored");
+      assert.equal(clientAddress(ctx({ "x-forwarded-for": "198.51.100.2", ...visitor })), "198.51.100.2", "no secret, no trust");
+    } finally {
+      config.proxySecret = saved;
+    }
   });
 });
 

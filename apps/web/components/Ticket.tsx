@@ -1,6 +1,6 @@
 "use client";
 
-import { CONVICTION_FLOOR, MAX_FILLED_LINES, buildBook, type BetView, type ProposalView, type RoundView } from "@dao-bet/shared";
+import { CONVICTION_FLOOR, MAX_FILLED_LINES, ROOM_OPENS_AT_PICKERS, buildBook, type BetView, type ProposalView, type RoundView } from "@dao-bet/shared";
 import { readable } from "../lib/color";
 import { money, openPotUsd, sol, usdc } from "../lib/format";
 import { Icon } from "./Icon";
@@ -37,9 +37,13 @@ export function Ticket({
   const source = proposals ?? round.proposals;
   const byIndex = new Map(source.map((proposal) => [proposal.index, proposal]));
   const placed = round.bets.length > 0;
+  // Until the room is shown, a preview would be built from one person's card, so none is drawn.
+  const hidden = !placed && !round.roomShown;
   const potUsd = placed ? usdc(round.stakeUsdc) : openPotUsd(round);
 
-  const lines: Line[] = placed
+  const lines: Line[] = hidden
+    ? []
+    : placed
     ? round.bets.flatMap((bet) => {
         const proposal = byIndex.get(bet.index);
         if (!proposal) return [];
@@ -53,7 +57,7 @@ export function Ticket({
         return [{ proposal, crowd: line.crowd, share: line.stakeShare, stakeUsd, winUsd: stakeUsd / proposal.price, status: "preview" as const, payoutUsd: 0, filled: false }];
       });
 
-  const near = placed
+  const near = placed || hidden
     ? []
     : source
         .filter((proposal) => proposal.crowd > 0 && !lines.some((line) => line.proposal.index === proposal.index))
@@ -81,7 +85,9 @@ export function Ticket({
           </div>
         </div>
 
-        {lines.length === 0 ? (
+        {hidden ? (
+          <p className="relative mt-5 text-sm leading-relaxed text-mute">The room&apos;s bet appears once {ROOM_OPENS_AT_PICKERS} people have picked. Your picks count either way.</p>
+        ) : lines.length === 0 ? (
           <p className="relative mt-5 text-sm leading-relaxed text-mute">No team has {CONVICTION_FLOOR}% of the room&apos;s points yet.</p>
         ) : (
           <ul className="relative mt-5 space-y-4">

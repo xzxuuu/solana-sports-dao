@@ -7,6 +7,8 @@ export const MAX_FILLED_LINES = 3;
 /** Games on one slate. Each game has two sides, so the program holds twice this many proposals. */
 export const MAX_GAMES = 8;
 export const MAX_PROPOSALS = MAX_GAMES * 2;
+/** Room percentages stay hidden until this many people have picked, so one card can't be read off the room. */
+export const ROOM_OPENS_AT_PICKERS = 3;
 
 export type SideResult = "won" | "lost" | "void";
 
@@ -154,6 +156,8 @@ export type RoundView = {
   startTs: string;
   endTs: string;
   voters: number;
+  /** Whether the room's percentages are shown. Open rounds show them once enough people have picked; closed ones always do. */
+  roomShown: boolean;
   /** Sum of every card's weight: snapshot balances once live, one per browser in practice. */
   crowdWeight: number;
   /** SHA-256 of the secret seed behind the day's random balance checks. Empty in practice season. */
@@ -298,6 +302,23 @@ export function pickScore(percent: number, price: number, result: SideResult | n
 }
 
 /** How one game's line has moved: each side's price over time (unix seconds, 0..1). */
+/** One filed card on a locked day, with its signature so anyone can check it. */
+export type CardView = {
+  voter: string;
+  name: string;
+  weight: string;
+  allocations: Allocations;
+  signedAt: string;
+  message: string | null;
+  signature: string | null;
+};
+
+export type CardsView = {
+  roundId: number;
+  cardsRoot: string;
+  cards: CardView[];
+};
+
 export type LineHistoryView = {
   game: number;
   sides: { index: number; team: string; teamColor: string | null; points: { t: number; p: number }[] }[];

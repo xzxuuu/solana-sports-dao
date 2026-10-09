@@ -8,8 +8,6 @@ try {
   // No root .env; defaults below apply.
 }
 
-const backend = process.env.BACKEND_URL ?? "http://127.0.0.1:8787";
-
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Lets a verification build run beside `next dev` without sharing its output folder.
@@ -21,9 +19,6 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_PROGRAM_ID: process.env.NEXT_PUBLIC_PROGRAM_ID ?? "AnPAy93SKwXmGTcZ6dWJpVkkhec6DbfydsF1ptrzPojw",
     NEXT_PUBLIC_GOVERNANCE_MINT: process.env.NEXT_PUBLIC_GOVERNANCE_MINT ?? "",
     NEXT_PUBLIC_USDC_MINT: process.env.NEXT_PUBLIC_USDC_MINT ?? "",
-  },
-  async rewrites() {
-    return [{ source: "/backend/:path*", destination: `${backend}/:path*` }];
   },
   async redirects() {
     return [

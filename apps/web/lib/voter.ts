@@ -62,22 +62,24 @@ const READ_TTL_MS = 23 * 60 * 60 * 1000;
  */
 export async function readAuth(voter: string, signMessage?: (message: Uint8Array) => Promise<Uint8Array>): Promise<ReadAuth | undefined> {
   if (voter.startsWith("test:")) return undefined;
+  // The wallet shows this text, and the server only honors the site it names, so a read is never valid on another site.
+  const site = window.location.host;
   try {
     const saved = JSON.parse(window.localStorage.getItem(READ_KEY) ?? "null") as (ReadAuth & { voter: string }) | null;
-    if (saved && saved.voter === voter && Date.now() - Date.parse(saved.signedAt) < READ_TTL_MS) {
-      return { signedAt: saved.signedAt, signature: saved.signature };
+    if (saved && saved.voter === voter && saved.site === site && Date.now() - Date.parse(saved.signedAt) < READ_TTL_MS) {
+      return { signedAt: saved.signedAt, signature: saved.signature, site };
     }
   } catch {
     // Storage blocked: sign each time instead.
   }
   const signedAt = new Date().toISOString();
-  const signature = await signText(signMessage, readMessage({ voter, signedAt }));
+  const signature = await signText(signMessage, readMessage({ voter, signedAt, site }));
   try {
-    window.localStorage.setItem(READ_KEY, JSON.stringify({ voter, signedAt, signature }));
+    window.localStorage.setItem(READ_KEY, JSON.stringify({ voter, signedAt, signature, site }));
   } catch {
     // Not remembered; the wallet will ask again next visit.
   }
-  return { signedAt, signature };
+  return { signedAt, signature, site };
 }
 
 /** Drop a remembered read, e.g. when the server refused it (often a device clock that's far off). */

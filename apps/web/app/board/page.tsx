@@ -101,7 +101,8 @@ export default function BoardPage() {
   const activeSport = sport && sports.some(([key]) => key === sport) ? sport : null;
   const shown = activeSport ? ranked.filter((game) => game.sport === activeSport) : ranked;
   const projected = useMemo(() => (round ? projectCrowd(round, saved, mine, weight) : []), [round, saved, mine, weight]);
-  const crowd = useMemo(() => new Map(projected.map((proposal) => [proposal.index, proposal.crowd])), [projected]);
+  // Hidden until enough people have picked: a projection off the server's zeros would read as the room backing you.
+  const crowd = useMemo(() => new Map(round?.roomShown ? projected.map((proposal) => [proposal.index, proposal.crowd]) : []), [projected, round?.roomShown]);
   const total = totalPoints(mine);
   const remaining = 100 - total;
   const dirty = !sameAllocations(saved, mine);
@@ -305,6 +306,7 @@ export default function BoardPage() {
                       lockTs={round.endTs}
                       crowd={crowd}
                       pickers={round.voters}
+                      roomShown={round.roomShown}
                       points={mine}
                       selected={selectedSide(game)}
                       remaining={remaining}

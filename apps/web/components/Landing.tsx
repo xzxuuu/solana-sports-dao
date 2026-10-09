@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { CONVICTION_FLOOR, MAX_FILLED_LINES, RANDOM_SAMPLES, groupGames, type RoundView } from "@dao-bet/shared";
+import { CONVICTION_FLOOR, MAX_FILLED_LINES, RANDOM_SAMPLES, ROOM_OPENS_AT_PICKERS, groupGames, type RoundView } from "@dao-bet/shared";
 import { americanOdds, compactMoney, money, openPotUsd } from "../lib/format";
 import { LineChart } from "./LineChart";
 import { BRAND } from "../lib/brand";
@@ -390,8 +390,14 @@ export function EdgeSection({ round }: { round: RoundView | null }) {
           </div>
           <div className="mt-5 space-y-2">
             <LeanBar label="Market" left={home.price / (home.price + away.price || 1)} tone="ice" />
-            <LeanBar label="Room" left={home.crowd + away.crowd > 0 ? home.crowd / (home.crowd + away.crowd) : null} tone="flare" />
-            {home.crowd + away.crowd === 0 ? <p className="text-center text-[11px] text-mute">No picks on this game yet.</p> : null}
+            {round.roomShown ? (
+              <>
+                <LeanBar label="Room" left={home.crowd + away.crowd > 0 ? home.crowd / (home.crowd + away.crowd) : null} tone="flare" />
+                {home.crowd + away.crowd === 0 ? <p className="text-center text-[11px] text-mute">No picks on this game yet.</p> : null}
+              </>
+            ) : (
+              <p className="text-center text-[11px] text-mute">The room&apos;s lean opens once {ROOM_OPENS_AT_PICKERS} people have picked.</p>
+            )}
           </div>
           <div className="mt-4 rounded-xl border border-line/70 bg-night/40 p-3">
             <LineChart roundId={round.roundId} game={game.game} lockTs={round.endTs} focus={favorite.index} initialRange="1W" />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { GameView, ProposalView } from "@dao-bet/shared";
+import { ROOM_OPENS_AT_PICKERS, type GameView, type ProposalView } from "@dao-bet/shared";
 import { readable } from "../lib/color";
 import { americanOdds, chance, compactMoney, conviction, kickoff, multiplier, priceMove } from "../lib/format";
 import { Icon } from "./Icon";
@@ -18,6 +18,7 @@ export function GameCard({
   lockTs,
   crowd,
   pickers,
+  roomShown,
   points,
   selected,
   remaining,
@@ -37,6 +38,8 @@ export function GameCard({
   crowd: Map<number, number>;
   /** How many cards are in. The room's lean only means something once a few people have picked. */
   pickers: number;
+  /** Whether the room's numbers are shown yet for this day. */
+  roomShown: boolean;
   /** Your points per side index. */
   points: Record<string, number>;
   /** Side index you're backing in this game, if any. */
@@ -77,7 +80,7 @@ export function GameCard({
         <Side side={away} rival={home} crowd={crowd.get(away.index) ?? 0} active={selected === away.index} points={points[String(away.index)] ?? 0} locked={locked} onSelect={onSelect} align="right" />
       </div>
 
-      <Lines home={home} away={away} crowd={crowd} pickers={pickers} />
+      <Lines home={home} away={away} crowd={crowd} pickers={pickers} roomShown={roomShown} />
 
       <button
         type="button"
@@ -211,7 +214,7 @@ function Side({
  */
 const MIN_PICKERS_FOR_CALLOUT = 3;
 
-function Lines({ home, away, crowd, pickers }: { home: ProposalView; away: ProposalView; crowd: Map<number, number>; pickers: number }) {
+function Lines({ home, away, crowd, pickers, roomShown }: { home: ProposalView; away: ProposalView; crowd: Map<number, number>; pickers: number; roomShown: boolean }) {
   const marketTotal = home.price + away.price || 1;
   const market = home.price / marketTotal;
   const a = crowd.get(home.index) ?? 0;
@@ -223,8 +226,12 @@ function Lines({ home, away, crowd, pickers }: { home: ProposalView; away: Propo
   return (
     <div className="mt-4 space-y-2">
       <Bar label="Market" left={market} tone="ice" />
-      <Bar label="Room" left={room} tone="flare" />
-      {room !== null && pickers >= MIN_PICKERS_FOR_CALLOUT && Math.abs(gap) >= 10 ? (
+      {roomShown ? (
+        <Bar label="Room" left={room} tone="flare" />
+      ) : (
+        <p className="pt-1 text-xs text-mute">The room&apos;s lean opens once {ROOM_OPENS_AT_PICKERS} people have picked.</p>
+      )}
+      {roomShown && room !== null && pickers >= MIN_PICKERS_FOR_CALLOUT && Math.abs(gap) >= 10 ? (
         <p className="pt-1 text-xs text-mute">
           The room likes {backs.team} <b className="text-flare">{Math.abs(gap)} points</b> more than the market does
           {backs.price < 0.5 ? ", an underdog pick." : "."}

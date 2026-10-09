@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ballotMessage, cardsDigest, nameMessage } from "../src/index";
+import { ballotMessage, cardsDigest, nameMessage, readMessage } from "../src/index";
 
 describe("ballotMessage", () => {
   it("is the same card no matter how the picks are ordered, and drops zeros", () => {
@@ -31,5 +31,13 @@ describe("cardsDigest", () => {
     assert.deepEqual(cardsDigest(cards), cardsDigest([...cards].reverse()));
     assert.notDeepEqual(cardsDigest(cards), cardsDigest([cards[0], { ...cards[1], signature: "s1x" }]));
     assert.equal(cardsDigest([]).length, 32);
+  });
+});
+
+describe("readMessage", () => {
+  it("names the site it was signed on, so the wallet shows which site is asking", () => {
+    const message = readMessage({ voter: "W1", signedAt: "2026-10-09T13:00:00.000Z", site: "lockroom.example" });
+    assert.equal(message, "Lockroom picks\nSite: lockroom.example\nWallet: W1\nSigned: 2026-10-09T13:00:00.000Z");
+    assert.notEqual(message, readMessage({ voter: "W1", signedAt: "2026-10-09T13:00:00.000Z", site: "evil.example" }));
   });
 });

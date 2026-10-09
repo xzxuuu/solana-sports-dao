@@ -45,6 +45,10 @@ export const config = {
   /** Paper mode stands in for the on-chain treasury with these numbers. */
   paperTreasuryLamports: String(Math.round(num(process.env.PAPER_TREASURY_SOL, 18.4) * SOL)),
   paperDailyFeeLamports: String(Math.round(num(process.env.PAPER_DAILY_FEE_SOL, 1.82) * SOL)),
+  /** Sites that may read open picks. A read proof is only honored when it was signed on one of these hosts. */
+  siteHosts: (process.env.SITE_HOSTS ?? "localhost:3000,127.0.0.1:3000").split(",").map((host) => host.trim()).filter(Boolean),
+  /** Shared with the web app's proxy. It's how the backend learns the real visitor's address behind that proxy. */
+  proxySecret: process.env.PROXY_SECRET ?? "",
   /** Used when the live SOL price can't be fetched. */
   fallbackSolUsd: num(process.env.FALLBACK_SOL_USD, 150),
 };

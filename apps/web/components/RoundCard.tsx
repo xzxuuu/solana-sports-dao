@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { groupGames, type RoundView } from "@dao-bet/shared";
 import { chance, kickoff, money, shortDate, usdc } from "../lib/format";
+import { CardList } from "./CardList";
 import { Icon } from "./Icon";
 import { TeamBadge } from "./TeamBadge";
 import { Ticket } from "./Ticket";
@@ -81,7 +82,7 @@ export function RoundCard({ round }: { round: RoundView }) {
                       {side.team}
                     </p>
                     <p className="text-xs tabular-nums text-mute">
-                      {chance(side.price)} to win · room {side.crowd.toFixed(0)}%
+                      {chance(side.price)} to win{round.roomShown ? ` · room ${side.crowd.toFixed(0)}%` : ""}
                     </p>
                   </div>
                 </div>
@@ -99,6 +100,7 @@ export function RoundCard({ round }: { round: RoundView }) {
           ))}
         </ul>
       ) : null}
+      <CardList round={round} />
     </article>
   );
 }

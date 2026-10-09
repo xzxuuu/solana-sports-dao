@@ -1,6 +1,7 @@
 import type {
   Allocations,
   BallotView,
+  CardsView,
   ClaimView,
   LeaderRow,
   LineHistoryView,
@@ -29,8 +30,8 @@ function post<T>(path: string, payload: unknown): Promise<T> {
 
 const q = encodeURIComponent;
 
-/** A wallet's signed read of its own open picks, valid for a day. */
-export type ReadAuth = { signedAt: string; signature: string };
+/** A wallet's signed read of its own open picks, valid for a day, and the site it was signed on. */
+export type ReadAuth = { signedAt: string; signature: string; site: string };
 
 function withRead(voter: string, auth?: ReadAuth): string {
   return new URLSearchParams({ voter, ...(auth ?? {}) }).toString();
@@ -48,6 +49,8 @@ export const api = {
   stats: () => request<StatsView>("/stats"),
   treasury: () => request<TreasuryView>("/treasury"),
   history: (roundId: number, game: number) => request<LineHistoryView>(`/rounds/${roundId}/games/${game}/history`),
+  /** Every card filed for a locked day. The server refuses this while the day is still open. */
+  cards: (roundId: number) => request<CardsView>(`/rounds/${roundId}/cards`),
   claim: (wallet?: string) => request<ClaimView>(`/claim${wallet ? `?wallet=${q(wallet)}` : ""}`),
 };
 

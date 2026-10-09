@@ -1,5 +1,7 @@
 import type { Context, Next } from "hono";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { isPracticeVoter, isVoterId } from "./cards";
+import { config } from "./config";
 
 type Window = { start: number; count: number };
 
@@ -46,11 +48,21 @@ export function rateLimit(options: { windowMs: number; max: number; key: (c: Con
  * a loose backstop limit.
  */
 export function clientAddress(c: Context): string {
+  // Behind the web app's proxy, the visitor's address comes in its own header, but only when the proxy proves it holds the secret.
+  const visitor = c.req.header("x-lockroom-visitor");
+  if (visitor && proxyAuthorized(c.req.header("x-lockroom-proxy"))) return visitor;
   const entries = (c.req.header("x-forwarded-for") ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
   const forwarded = entries.at(-1);
   if (forwarded) return forwarded;
   const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming;
   return incoming?.socket?.remoteAddress ?? "local";
+}
+
+/** Constant-time check of the proxy secret, so the comparison doesn't leak how much of it matched. */
+function proxyAuthorized(presented: string | undefined): boolean {
+  if (!config.proxySecret || !presented) return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(presented), digest(config.proxySecret));
 }
 
 async function bodyVoter(c: Context): Promise<string | null> {

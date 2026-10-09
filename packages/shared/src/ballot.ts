@@ -31,9 +31,13 @@ export function ballotMessage(input: { roundId: number; allocations: Allocations
   return ["Lockroom card", `Round: ${input.roundId}`, `Picks: ${picks}`, `Signed: ${input.signedAt}`].join("\n");
 }
 
-/** The text a wallet signs to read its own open picks. Valid for a day, so it's signed once per day. */
-export function readMessage(input: { voter: string; signedAt: string }): string {
-  return ["Lockroom picks", `Wallet: ${input.voter}`, `Signed: ${input.signedAt}`].join("\n");
+/**
+ * The text a wallet signs to read its own open picks. Valid for a day, so it's
+ * signed once per day. It names the site it was signed on, so the wallet shows
+ * which site is asking, and the server only honors sites it was told about.
+ */
+export function readMessage(input: { voter: string; signedAt: string; site: string }): string {
+  return ["Lockroom picks", `Site: ${input.site}`, `Wallet: ${input.voter}`, `Signed: ${input.signedAt}`].join("\n");
 }
 
 /** The text a wallet signs to change its leaderboard name. */

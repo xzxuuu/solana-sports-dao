@@ -3,6 +3,7 @@ import { PublicKey } from "@solana/web3.js";
 import type { Prisma, Proposal } from "@prisma/client";
 import { ballotMessage, nameMessage, readMessage, type Allocations } from "@dao-bet/shared";
 import { prisma } from "./db";
+import { config } from "./config";
 import { isPubkey } from "./distribution";
 
 /** A signature is good for this long, so an old one can't be replayed later. */
@@ -86,11 +87,12 @@ export function verifyCard(
 
 /**
  * Whether a request may see this wallet's open picks: the wallet signed a read
- * within the last day. Practice ids are bearer secrets for their browser, so they pass.
+ * within the last day on one of our sites. Practice ids are bearer secrets for their browser, so they pass.
  */
-export function mayReadPicks(voter: string, signedAt: unknown, signature: unknown): boolean {
+export function mayReadPicks(voter: string, signedAt: unknown, signature: unknown, site: unknown): boolean {
   if (!isPubkey(voter)) return true;
-  return verifySigned(voter, readMessage({ voter, signedAt: String(signedAt) }), signedAt, signature, READ_WINDOW_MS) instanceof Date;
+  if (typeof site !== "string" || !config.siteHosts.includes(site)) return false;
+  return verifySigned(voter, readMessage({ voter, signedAt: String(signedAt), site }), signedAt, signature, READ_WINDOW_MS) instanceof Date;
 }
 
 export function verifyName(wallet: string, name: string, signedAt: unknown, signature: unknown) {
