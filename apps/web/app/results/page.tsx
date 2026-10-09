@@ -12,7 +12,7 @@ import { Figure, PageHeader } from "../../components/PageHeader";
 import { PnlChart, type PnlPoint } from "../../components/PnlChart";
 import { RoundCard } from "../../components/RoundCard";
 import { api } from "../../lib/api";
-import { money, shortDate, usdc } from "../../lib/format";
+import { dayNet, money, shortDate, usdc } from "../../lib/format";
 import { useCurrentRound } from "../../lib/useRound";
 import { readAuth, useVoter } from "../../lib/voter";
 
@@ -25,29 +25,52 @@ export default function ResultsPage() {
   const { signMessage } = useWallet();
   const { round: current } = useCurrentRound();
   const [me, setMe] = useState<MeView | null>(null);
+  const [auth, setAuth] = useState<Awaited<ReturnType<typeof readAuth>>>(undefined);
+  // Results refresh on a timer, so a round that locks while the tab is open turns into its results without a reload.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((count) => count + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
+  // Asked once: a declined read still shows the public parts (name, score); only open picks stay hidden.
   useEffect(() => {
     if (!voter) return;
-    let current = true;
-    (async () => {
-      // Declining the read still shows the public parts (name, score); only open picks stay hidden.
-      const auth = await readAuth(voter, signMessage).catch(() => undefined);
-      const next = await api.me(voter, auth).catch(() => null);
-      if (current) setMe(next);
-    })();
+    let live = true;
+    readAuth(voter, signMessage)
+      .catch(() => undefined)
+      .then((next) => live && setAuth(next));
     return () => {
-      current = false;
+      live = false;
     };
   }, [voter, signMessage]);
 
   useEffect(() => {
+    if (!voter) return;
+    let live = true;
+    api
+      .me(voter, auth)
+      .catch(() => null)
+      .then((next) => live && setMe(next));
+    return () => {
+      live = false;
+    };
+  }, [voter, auth, tick]);
+
+  useEffect(() => {
+    let live = true;
     Promise.all([api.rounds(30), api.stats()])
       .then(([nextRounds, nextStats]) => {
+        if (!live) return;
         setRounds(nextRounds);
         setStats(nextStats);
+        setError("");
       })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Results didn't load."));
-  }, []);
+      .catch((err: unknown) => live && setError(err instanceof Error ? err.message : "Results didn't load."));
+    return () => {
+      live = false;
+    };
+  }, [tick]);
 
   // The leaderboard marks your row, so it reloads when the wallet changes.
   useEffect(() => {
@@ -55,7 +78,7 @@ export default function ResultsPage() {
       .leaderboard(voter ?? "")
       .then(setBoard)
       .catch(() => undefined);
-  }, [voter]);
+  }, [voter, tick]);
 
   // Today's open round leads the list, so a day in progress is never missing.
   const listed = rounds && current?.status === "open" && !rounds.some((round) => round.roundId === current.roundId) ? [current, ...rounds] : rounds;
@@ -67,7 +90,7 @@ export default function ResultsPage() {
   let running = 0;
   for (const round of [...(rounds ?? [])].reverse()) {
     if (round.status !== "settled") continue;
-    const day = usdc(round.payoutUsdc) - usdc(round.stakeUsdc);
+    const day = dayNet(round.bets);
     running += day;
     points.push({ label: `#${round.roundId} · ${shortDate(round.endTs)}`, net: day, total: running });
   }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ProposalView, RoundView } from "@dao-bet/shared";
 import { projectCrowd, sameAllocations, totalPoints } from "../lib/book";
-import { americanOdds, chance, conviction, money, multiplier, priceMove, signed } from "../lib/format";
+import { americanOdds, chance, conviction, dayNet, money, multiplier, priceMove, signed } from "../lib/format";
 
 function round(crowd: number[], voters: number): RoundView {
   return {
@@ -96,5 +96,21 @@ describe("odds", () => {
     assert.equal(priceMove(0.58, 0.7), "▼12¢");
     assert.equal(priceMove(0.73, 0.7), "▲3¢");
     assert.equal(priceMove(0.702, 0.7), "");
+  });
+});
+
+describe("dayNet", () => {
+  it("counts refunds as money back, not a loss, on the same basis as the Net tile", () => {
+    // A $60 line sits out and is refunded; a $40 line wins at 2.0x and pays $80 gross.
+    const bets = [
+      { status: "skipped", stakeUsdc: "60000000", payoutUsdc: "60000000" },
+      { status: "won", stakeUsdc: "40000000", payoutUsdc: "80000000" },
+    ];
+    assert.equal(dayNet(bets), 40);
+  });
+
+  it("shows a losing day as the full stake, and leaves pending bets out", () => {
+    assert.equal(dayNet([{ status: "lost", stakeUsdc: "100000000", payoutUsdc: "0" }]), -100);
+    assert.equal(dayNet([{ status: "pending", stakeUsdc: "100000000", payoutUsdc: "0" }]), 0);
   });
 });

@@ -377,6 +377,28 @@ describe("live follow-up", { skip, concurrency: false }, () => {
     assert.equal((await execution(22)).budgetUsdc, String(100n * USDC));
   });
 
+  it("holds a second withdrawal while an earlier signed transfer is still unconfirmed", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    await liveRound(41, 10n * USDC, [{ share: 1, startsIn: SOON }]);
+    world.collateral = 10n * USDC;
+    await live.liveFollowUp();
+    await grade(41, "won");
+    // The broadcast goes out, but the receipt wait fails on every retry: round 41 stays signed and unconfirmed.
+    world.sendQueue.push("throw", "throw", "throw");
+    await live.liveFollowUp();
+    assert.equal((await execution(41)).stage, "ordered");
+    const signedBefore = world.signed.size;
+
+    world.collateral += 100n * USDC;
+    await liveRound(42, 10n * USDC, [{ share: 1, startsIn: SOON }]);
+    await live.liveFollowUp();
+    await grade(42, "won");
+    await live.liveFollowUp();
+    assert.equal(world.signed.size, signedBefore, "round 42 waited for round 41's transfer instead of signing its own");
+    assert.equal((await execution(42)).withdrawRaw, null);
+  });
+
   it("signs a reverted withdrawal again with a fresh nonce", async () => {
     const { world, io } = fakeWorld();
     live.useLiveIo(io);

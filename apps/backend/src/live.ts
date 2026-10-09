@@ -357,7 +357,10 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
 async function redeemAndWithdraw(execution: LiveExecution): Promise<void> {
   const { round } = execution;
   if (round.bets.some((bet) => bet.status === "pending")) return;
-  const busy = await prisma.execution.count({ where: { mode: "live", stage: "withdrawing", roundId: { not: round.id } } });
+  // A signed transfer counts as in flight until its round is distributed, even if the receipt wait failed and the stage never moved on.
+  const busy = await prisma.execution.count({
+    where: { mode: "live", roundId: { not: round.id }, stage: { not: "distributed" }, withdrawRaw: { not: null } },
+  });
   if (busy > 0) return;
 
   if (execution.withdrawRaw === null) {

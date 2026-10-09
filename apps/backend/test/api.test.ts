@@ -476,6 +476,26 @@ describe("api", { skip, concurrency: false }, () => {
       assert.equal((await call("/ballot", good)).status, 200);
     });
 
+    it("charges a wallet's budget only for signed writes, so junk can't lock a real wallet out", async () => {
+      await seedSnapshot();
+      // Anyone can name the whale in a request. Forty unsigned attempts must not stop its real card.
+      const junk = { voter: whale.publicKey.toBase58(), allocations: { "0": 100 }, signedAt: new Date().toISOString(), signature: "junk" };
+      const junkStatuses = [];
+      for (let attempt = 0; attempt < 40; attempt += 1) junkStatuses.push((await call("/ballot", junk)).status);
+      assert.deepEqual([...new Set(junkStatuses)], [401]);
+      assert.equal((await call("/ballot", card(whale, { "0": 100 }))).status, 200);
+    });
+
+    it("holds a verified wallet to its own budget of signed writes a minute", async () => {
+      await seedSnapshot();
+      // A fresh key: its writes verify but it isn't in the snapshot, so each one is a 403 until the budget runs out.
+      const fresh = Keypair.generate();
+      const statuses = [];
+      for (let attempt = 0; attempt < 32; attempt += 1) statuses.push((await call("/ballot", card(fresh, { "0": 100 }))).status);
+      assert.equal(statuses.filter((status) => status === 403).length, 30);
+      assert.equal(statuses.at(-1), 429);
+    });
+
     it("never lets an older signature overwrite a newer card", async () => {
       await seedSnapshot();
       const older = card(whale, { "0": 100 }, new Date(Date.now() - 60_000).toISOString());

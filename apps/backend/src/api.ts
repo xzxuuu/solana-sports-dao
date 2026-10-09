@@ -23,7 +23,7 @@ import { config } from "./config";
 import { isPracticeVoter, isVoterId, mayReadPicks, parseCard, recountCrowd, snapshotWeight, verifyCard, verifyName } from "./cards";
 import { isPubkey } from "./distribution";
 import { snapshotAudit } from "./holders";
-import { clientAddress, rateLimit, voterKey } from "./limits";
+import { TOO_FAST, practiceKey, rateLimit, unverifiedKey, windowLimit } from "./limits";
 import { roundDistribution } from "./payouts";
 import { pendingCarry } from "./carry";
 import { hourlyVolume, priceHistory } from "./polymarket/history";
@@ -37,12 +37,15 @@ const fullRound = {
   bets: { orderBy: { stakeShare: "desc" } },
 } as const;
 
+/** A wallet's signed writes per minute, across ballots and renames. */
+const walletWrites = windowLimit({ windowMs: 60_000, max: 30 });
+
 export function createApp(): Hono {
   const app = new Hono();
   app.use("*", cors());
   app.post("*", bodyLimit({ maxSize: 8 * 1024, onError: (c) => c.json({ error: "That request is too large." }, 413) }));
-  app.post("*", rateLimit({ windowMs: 60_000, max: 600, key: clientAddress }));
-  app.post("*", rateLimit({ windowMs: 60_000, max: 30, key: voterKey }));
+  app.post("*", rateLimit({ windowMs: 60_000, max: 600, key: unverifiedKey }));
+  app.post("*", rateLimit({ windowMs: 60_000, max: 30, key: practiceKey }));
   app.onError((error, c) => {
     console.error(error);
     return c.json({ error: "Something went wrong on our side." }, 500);
@@ -154,6 +157,12 @@ export function createApp(): Hono {
     if (!isPracticeVoter(voter)) {
       const verified = verifyCard(voter, round.id, lines, body?.signedAt, body?.signature);
       if (typeof verified === "string") return c.json({ error: verified }, 401);
+      // Charged once the signature checks out, before the balance lookup, so a signed request from a non-holder spends it too.
+      const wait = walletWrites(voter);
+      if (wait !== null) {
+        c.header("Retry-After", String(wait));
+        return c.json({ error: TOO_FAST }, 429);
+      }
       weight = await walletWeight(round.id, voter);
       if (weight === 0n) return c.json({ error: "Only wallets holding $LOCKR since today's picks opened can pick." }, 403);
       signed = verified;
@@ -239,6 +248,11 @@ export function createApp(): Hono {
     if (!isPracticeVoter(voter)) {
       const at = verifyName(voter, name, body?.signedAt, body?.signature);
       if (typeof at === "string") return c.json({ error: at }, 401);
+      const wait = walletWrites(voter);
+      if (wait !== null) {
+        c.header("Retry-After", String(wait));
+        return c.json({ error: TOO_FAST }, 429);
+      }
     }
     await prisma.voter.upsert({ where: { id: voter }, create: { id: voter, name }, update: { name } });
     invalidateScoreboard();

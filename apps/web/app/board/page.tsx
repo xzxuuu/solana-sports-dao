@@ -267,7 +267,7 @@ export default function BoardPage() {
 
       {!loaded ? (
         <BoardSkeleton />
-      ) : error ? (
+      ) : error && !round ? (
         <Empty icon="shield" title="Couldn't load the games" body={error} />
       ) : !round ? (
         <Empty icon="clock" title="The next games are on their way" body="New picks open as soon as Polymarket lists the next games. Check back in a minute." />
@@ -275,6 +275,7 @@ export default function BoardPage() {
         <Empty icon="clock" title="No games yet" body="Games starting in the 24 hours after picks lock show up here as Polymarket lists them." />
       ) : (
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+          {error ? <p className="text-xs text-loss lg:col-span-2">Couldn&apos;t refresh the odds just now. Showing the last ones we had.</p> : null}
           <div className="space-y-8">
             <section>
               <div className="mb-4 flex items-baseline justify-between gap-3">

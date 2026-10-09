@@ -90,3 +90,12 @@ export function compactMoney(dollars: number): string {
   if (dollars >= 1000) return `$${(dollars / 1000).toFixed(1)}k`;
   return `$${Math.round(dollars)}`;
 }
+
+/**
+ * A settled day's result on the same basis as the Results tiles: every bet's
+ * return, refunds and pushes included, against what each bet staked. Bets
+ * still pending don't count yet.
+ */
+export function dayNet(bets: { status: string; stakeUsdc: string; payoutUsdc: string }[]): number {
+  return bets.reduce((sum, bet) => (bet.status === "pending" ? sum : sum + usdc(bet.payoutUsdc) - usdc(bet.stakeUsdc)), 0);
+}

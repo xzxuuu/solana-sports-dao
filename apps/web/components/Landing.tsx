@@ -249,7 +249,7 @@ const NUMBERS = [
   { value: 100, suffix: "", label: "points per holder, every night" },
   { value: CONVICTION_FLOOR, suffix: "%", label: "of the room's points needed to bet a team" },
   { value: MAX_FILLED_LINES, suffix: "", label: "bets a day at most, so the pot stays focused" },
-  { value: RANDOM_SAMPLES + 2, suffix: "", label: "random balance checks a day, so nobody can game it" },
+  { value: RANDOM_SAMPLES + 2, suffix: "", label: "balance checks a day, most at random times, so nobody can game it" },
 ];
 
 /** The rules that keep it fair, counting up as they arrive. */

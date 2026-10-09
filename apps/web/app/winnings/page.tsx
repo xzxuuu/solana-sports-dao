@@ -188,6 +188,8 @@ function Collect() {
   // A wallet switch can leave an older request in flight; its answer must not land on the new wallet.
   useEffect(() => {
     let current = true;
+    // Drop the previous wallet's claims straight away: a click before the new answer lands must not spend them.
+    setClaim(null);
     setClaimError("");
     api
       .claim(publicKey?.toBase58())
@@ -236,7 +238,11 @@ function Collect() {
       });
       burst(origin.left + origin.width / 2, origin.top);
       setMessage(`Collected ${money(usdc(claim.claimableUsdc))}.`);
-      setClaim(await api.claim(publicKey.toBase58()));
+      // A failed re-read must not turn the success message into an error, and must not leave collected days clickable.
+      await api
+        .claim(publicKey.toBase58())
+        .then(setClaim)
+        .catch(() => setClaim(null));
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "The claim didn't go through.");
       // Some rounds may have paid before the failure. Re-read what's still owed so a retry skips them.
