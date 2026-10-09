@@ -15,6 +15,9 @@ enum Sport {
   soccer
   college
   esports
+  tennis
+  fights
+  cricket
   other
 }
 

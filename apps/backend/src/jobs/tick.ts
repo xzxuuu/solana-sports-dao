@@ -1,5 +1,5 @@
 import type { Proposal, Round, Sport } from "@prisma/client";
-import { MAX_GAMES, OPENING_GAMES, ORDER_LEAD_MINUTES, buildBook, canBeBet, fillDecision, splitReturns } from "@dao-bet/shared";
+import { BOARD_GAMES, MAX_GAMES, OPENING_GAMES, ORDER_LEAD_MINUTES, buildBook, canBeBet, categorizeSport, fillDecision, splitReturns } from "@dao-bet/shared";
 import { prisma } from "../db";
 import { config } from "../config";
 import { fetchCandidateGames, fetchPrices, fetchResults, isOpenPrice, sideResult, type CandidateGame } from "../polymarket/gamma";
@@ -11,8 +11,10 @@ import { claimCarry } from "../carry";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-/** The opening board never takes more than this many games from one sport. */
-const MAX_PER_SPORT = 4;
+/** The opening board takes no more than this many games from one category. */
+const MAX_PER_CATEGORY = 4;
+/** After the opening, at most this many games join the board an hour, so the board grows through the day. */
+const JOIN_PER_HOUR = 2;
 /** No games are added this close to the lock, so there's time to pick them. */
 const LAST_ADD_BEFORE_LOCK = HOUR;
 
@@ -106,14 +108,23 @@ async function maintainOpenRound(): Promise<void> {
   const candidates = await fetchCandidateGames(from, to);
   // Odds only move while picks are open. After the lock they're the price the bet is judged against.
   if (Date.now() < round.endTs.getTime()) await refreshPrices(round.proposals, candidates);
-  // Live rounds are bound by the on-chain program's limit; paper rounds take every game that qualifies.
+  await recategorize(round.proposals);
+  // Live rounds are bound by the on-chain program's eight games; paper rounds use the board's ceiling.
   const cap = config.executionMode === "live" ? MAX_GAMES : Infinity;
-  const added = pickAdditions(round.proposals, candidates, round.endTs.getTime(), slateLimit(round.endTs.getTime(), Date.now(), cap));
+  const room = additionRoom(round.proposals, round.startTs.getTime(), round.endTs.getTime(), Date.now(), cap);
+  const added = pickAdditions(round.proposals, candidates, round.endTs.getTime(), room);
   if (added.length > 0) {
     await appendGames(round.id, round.proposals, added);
     console.log(`round ${round.id}: added ${added.map((game) => game.title).join(", ")}`);
   }
   if (config.executionMode === "live") await syncLiveRound(round.id);
+}
+
+/** Games already on an open day take the category their league now has, so the board's chips stay right. */
+async function recategorize(proposals: Proposal[]): Promise<void> {
+  const stale = proposals.filter((proposal) => categorizeSport(proposal.league) !== proposal.sport);
+  if (stale.length === 0) return;
+  await Promise.all(stale.map((proposal) => prisma.proposal.update({ where: { id: proposal.id }, data: { sport: categorizeSport(proposal.league) as Sport } })));
 }
 
 async function refreshPrices(proposals: Proposal[], candidates: CandidateGame[]): Promise<void> {
@@ -179,31 +190,28 @@ export function proposalUpdate(proposal: Pick<Proposal, "conditionId" | "outcome
  * too thin or too wide to take the bet never makes it.
  */
 /**
- * How many games the slate may hold right now: `cap` until the last hour before
- * the lock, and nothing after it, so there's time to pick what's on the board.
+ * How many games may join the board right now. The board may hold OPENING_GAMES from the open, plus JOIN_PER_HOUR
+ * for each hour since, up to the ceiling (BOARD_GAMES on paper, `cap` live). Every game already on the round counts,
+ * including ones that can no longer be bet, because the round's book still holds them. Nothing joins in the last
+ * hour before the lock.
  */
-export function slateLimit(lockMs: number, nowMs: number, cap: number): number {
-  return nowMs >= lockMs - LAST_ADD_BEFORE_LOCK ? 0 : cap;
+export function additionRoom(existing: Proposal[], startMs: number, lockMs: number, nowMs: number, cap: number): number {
+  if (nowMs >= lockMs - LAST_ADD_BEFORE_LOCK) return 0;
+  const hours = Math.max(0, (nowMs - startMs) / HOUR);
+  const allowed = Math.min(Math.min(cap, BOARD_GAMES), OPENING_GAMES + Math.floor(JOIN_PER_HOUR * hours));
+  const onBoard = new Set(existing.map((proposal) => proposal.eventSlug)).size;
+  return Math.max(0, allowed - onBoard);
 }
 
 /**
- * `lock` is when the round's picks close, in ms. A game that starts too close to
- * it can't be bet, so it neither takes a slot nor gets added.
+ * Games from `candidates` that join the board, up to `room`. The busiest come first. A day that's still empty is
+ * opening, so no more than MAX_PER_CATEGORY come from one category.
  */
-export function pickAdditions(existing: Proposal[], candidates: CandidateGame[], lock: number, limit = Infinity): CandidateGame[] {
+export function pickAdditions(existing: Proposal[], candidates: CandidateGame[], lock: number, room = Infinity): CandidateGame[] {
   const taken = new Set(existing.map((proposal) => proposal.eventSlug));
-  const playable = new Map<string, Proposal>();
-  for (const proposal of existing) {
-    if (canBeBet(proposal.gameStart.getTime(), lock)) playable.set(proposal.eventSlug, proposal);
-  }
+  const opening = taken.size === 0;
   const counts = new Map<string, number>();
-  for (const proposal of playable.values()) {
-    counts.set(proposal.sport, (counts.get(proposal.sport) ?? 0) + 1);
-  }
-  // A day opens with OPENING_GAMES, the busiest first and no more than MAX_PER_SPORT from one sport. Games that
-  // qualify later join up to `limit` with no sport cap, so the board grows with the day.
-  const opening = playable.size === 0;
-  let room = Math.max(0, Math.min(limit, opening ? OPENING_GAMES : Infinity) - playable.size);
+  let left = room;
   const pool = candidates
     .filter((game) => !taken.has(game.eventSlug) && isBettable(game) && canBeBet(game.gameStart.getTime(), lock))
     .sort((a, b) => b.volume - a.volume);
@@ -212,11 +220,11 @@ export function pickAdditions(existing: Proposal[], candidates: CandidateGame[],
     picked.push(game);
     taken.add(game.eventSlug);
     counts.set(game.sport, (counts.get(game.sport) ?? 0) + 1);
-    room -= 1;
+    left -= 1;
   };
   for (const game of pool) {
-    if (room <= 0) break;
-    if (taken.has(game.eventSlug) || (opening && (counts.get(game.sport) ?? 0) >= MAX_PER_SPORT)) continue;
+    if (left <= 0) break;
+    if (taken.has(game.eventSlug) || (opening && (counts.get(game.sport) ?? 0) >= MAX_PER_CATEGORY)) continue;
     take(game);
   }
   return picked;
@@ -292,7 +300,7 @@ async function closeDueRound(): Promise<void> {
 
     // If the keeper was down at the close, games may already be under way. Their prices are stale, so leave them out.
     const now = Date.now();
-    const book = buildBook(fresh.proposals.filter((proposal) => proposal.gameStart.getTime() > now));
+    const book = buildBook(fresh.proposals.filter((proposal) => proposal.gameStart.getTime() > now && canBeBet(proposal.gameStart.getTime(), round.endTs.getTime())));
     if (book.length === 0) {
       await tx.round.update({ where: { id: round.id }, data: { status: "cancelled" } });
       return 0;

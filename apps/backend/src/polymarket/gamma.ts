@@ -1,4 +1,4 @@
-import { categorizeSport, type SideResult, type SportCategory } from "@dao-bet/shared";
+import { categoryFor, categorizeSport, type SideResult, type SportCategory } from "@dao-bet/shared";
 import { config } from "../config";
 import { teamLogo } from "../logos";
 
@@ -36,7 +36,7 @@ export type CandidateGame = {
   sides: [CandidateSide, CandidateSide];
 };
 
-type GammaSport = { sport?: string; name?: string; primaryTagId?: number | string };
+type GammaSport = { sport?: string; name?: string; primaryTagId?: number | string; tags?: string };
 
 export type GammaTeam = {
   name?: string;
@@ -88,7 +88,8 @@ async function leagues(): Promise<Map<string, League>> {
     if (!sport.sport) continue;
     found.set(sport.sport, {
       slug: sport.sport,
-      sport: categorizeSport(sport.sport),
+      // From the league's live tags, so a league Polymarket adds today is still categorized correctly.
+      sport: categoryFor(sport.sport, String(sport.tags ?? "").split(",").filter(Boolean)),
       name: sport.name ?? sport.sport.toUpperCase(),
       tagId: String(sport.primaryTagId ?? ""),
     });

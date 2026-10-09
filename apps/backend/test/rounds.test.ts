@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Proposal } from "@prisma/client";
 import { config } from "../src/config";
-import { nextClose, pickAdditions, proposalUpdate, splitStake, slateLimit } from "../src/jobs/tick";
+import { additionRoom, nextClose, pickAdditions, proposalUpdate, splitStake } from "../src/jobs/tick";
 import type { CandidateGame } from "../src/polymarket/gamma";
 import { lamportsToUsdc } from "../src/prices";
 import { distributionTree } from "../src/distribution";
@@ -42,16 +42,41 @@ describe("splitStake", () => {
   });
 });
 
-describe("slateLimit", () => {
+describe("additionRoom", () => {
   const lock = Date.UTC(2026, 9, 8, 16);
-  const HOUR = 3_600_000;
-  it("lets games join all day, and adds nothing in the last hour", () => {
-    assert.equal(slateLimit(lock, lock - 20 * HOUR, Infinity), Infinity);
-    assert.equal(slateLimit(lock, lock - 2 * HOUR, Infinity), Infinity);
-    assert.equal(slateLimit(lock, lock - HOUR, Infinity), 0);
+  const start = lock - 24 * HOUR;
+  const at = (minutes: number) => start + minutes * 60_000;
+  const slot = (slug: string) => ({ eventSlug: slug, sport: "nba", gameStart: new Date(lock + 3 * HOUR), addedAt: new Date(start) }) as unknown as Proposal;
+  const board = (count: number) => Array.from({ length: count }, (_, index) => slot(`game-${index}`));
+
+  it("opens with eight games", () => {
+    assert.equal(additionRoom([], start, lock, at(1), Infinity), 8);
+    assert.equal(additionRoom([], start, lock, at(1), 4), 4, "a live round can't open past its cap");
   });
-  it("stays within the on-chain cap for live rounds", () => {
-    assert.equal(slateLimit(lock, lock - 20 * HOUR, 8), 8);
+
+  it("doesn't grow in minutes: the board holds eight until the first hour is up", () => {
+    assert.equal(additionRoom(board(8), start, lock, at(1), Infinity), 0);
+    assert.equal(additionRoom(board(8), start, lock, at(59), Infinity), 1, "half an hour in, one more");
+    assert.equal(additionRoom(board(8), start, lock, at(60), Infinity), 2, "an hour in, two more");
+  });
+
+  it("adds two an hour since the open, up to the board's ceiling", () => {
+    assert.equal(additionRoom(board(10), start, lock, at(60), Infinity), 0, "the hour's two have joined");
+    assert.equal(additionRoom(board(12), start, lock, at(120), Infinity), 0);
+    assert.equal(additionRoom(board(12), start, lock, at(180), Infinity), 2, "the next hour's two");
+    assert.equal(additionRoom(board(16), start, lock, at(600), Infinity), 0, "the board is at its ceiling");
+  });
+
+  it("counts every game on the round, including one that can no longer be bet", () => {
+    const stuck = { ...slot("stuck"), gameStart: new Date(lock + 5 * 60_000) } as Proposal;
+    assert.equal(additionRoom([...board(7), stuck], start, lock, at(60), Infinity), 2, "the stuck game still takes a place on the chain");
+  });
+
+  it("stops adding in the last hour before the lock, and for a live round at its eight", () => {
+    // Two hours before the lock the board can hold its ceiling of 16, so eight more may join.
+    assert.equal(additionRoom(board(8), start, lock, lock - 2 * HOUR, Infinity), 8);
+    assert.equal(additionRoom(board(8), start, lock, lock - HOUR, Infinity), 0);
+    assert.equal(additionRoom(board(8), start, lock, at(600), 8), 0);
   });
 });
 
@@ -76,7 +101,7 @@ describe("pickAdditions", () => {
       game("nfl", 10_000),
       game("other", 6_000),
     ];
-    const picked = pickAdditions([], pool, LOCK);
+    const picked = pickAdditions([], pool, LOCK, 8);
     assert.equal(picked.length, 8);
     const count = (sport: string) => picked.filter((entry) => entry.sport === sport).length;
     assert.equal(count("esports"), 4, "the busiest sport is capped");
@@ -89,7 +114,7 @@ describe("pickAdditions", () => {
 
   it("opens with eight games, then lets every game that qualifies later join", () => {
     const pool = Array.from({ length: 10 }, (_, index) => game(index % 2 ? "nba" : "nhl", 100_000 - index));
-    const opening = pickAdditions([], pool, LOCK);
+    const opening = pickAdditions([], pool, LOCK, 8);
     assert.equal(opening.length, 8, "a day opens with eight");
     // The two busiest games left out of the eight qualify too, and so do a surge and two more later on.
     const leftOut = pool.slice(8);
@@ -100,7 +125,7 @@ describe("pickAdditions", () => {
   });
 
   it("applies the sport cap only to the opening eight", () => {
-    const opening = pickAdditions([], Array.from({ length: 6 }, (_, index) => game("mlb", 100_000 - index)), LOCK);
+    const opening = pickAdditions([], Array.from({ length: 6 }, (_, index) => game("mlb", 100_000 - index)), LOCK, 8);
     assert.equal(opening.length, 4, "no more than four from one sport at the open");
     // Later, three more mlb games qualify and all join, though four are already on the board: no sport cap once the day is open.
     const later = pickAdditions(existing(opening), Array.from({ length: 3 }, (_, index) => game("mlb", 10_000 - index)), LOCK);
@@ -126,7 +151,7 @@ describe("pickAdditions", () => {
     assert.deepEqual(pickAdditions(existing([first]), pool, LOCK).map((entry) => entry.eventSlug), [pool[1].eventSlug]);
     const full = Array.from({ length: 8 }, () => game("mlb", 10_000));
     // A live round is bound by the on-chain program's eight games.
-    assert.deepEqual(pickAdditions(existing(full), [game("nfl", 100_000)], LOCK, 8), []);
+    assert.deepEqual(pickAdditions(existing(full), [game("nfl", 100_000)], LOCK, 0), []);
   });
 
   it("never adds a game that starts at the lock or within the margin after it", () => {

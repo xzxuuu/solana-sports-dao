@@ -6,9 +6,11 @@ export const CONVICTION_FLOOR = 15;
 export const MAX_FILLED_LINES = 3;
 /** Games on the board when a day opens. More join during the day as they reach the betting minimum. */
 export const OPENING_GAMES = 8;
+/** The most games a paper day's board holds, once games have joined through the day. */
+export const BOARD_GAMES = 16;
 /**
  * The on-chain program's limit on a round's games (it holds twice this many proposals). Live rounds stay within it
- * until the program is changed. Paper rounds have no cap.
+ * until the program is changed. Paper rounds are held to BOARD_GAMES instead.
  */
 export const MAX_GAMES = 8;
 export const MAX_PROPOSALS = MAX_GAMES * 2;

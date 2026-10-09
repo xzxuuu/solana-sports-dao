@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CONVICTION_FLOOR, MAX_FILLED_LINES, MAX_PRICE_DROP, MAX_PRICE_DROP_SHARE, MAX_SLIPPAGE, OPENING_GAMES, ORDER_LEAD_MINUTES, RANDOM_SAMPLES } from "@dao-bet/shared";
+import { BOARD_GAMES, CONVICTION_FLOOR, MAX_FILLED_LINES, MAX_PRICE_DROP, MAX_PRICE_DROP_SHARE, MAX_SLIPPAGE, OPENING_GAMES, ORDER_LEAD_MINUTES, RANDOM_SAMPLES } from "@dao-bet/shared";
 import { PageHeader } from "../../components/PageHeader";
 import { RuleDemo } from "../../components/RuleDemo";
 import { BRAND } from "../../lib/brand";
@@ -215,7 +215,7 @@ const FAQ: [string, React.ReactNode][] = [
   [
     "Can I pick any game I want?",
     <p key="a">
-      Any game on the day&apos;s board. Everyone picks from the same games, drawn from every sport on Polymarket: NFL, NBA, MLB, NHL,
+      Any game on the day&apos;s board. Everyone picks from the same games, drawn from every sport on Polymarket: football, basketball, baseball, hockey,
       soccer, college, esports, and more. Put all 100 points on the one game you know best, or spread them out. Picking from the same games is
       what lets the room agree; if everyone picked different games, no team would ever reach {CONVICTION_FLOOR}%.
     </p>,
@@ -224,9 +224,10 @@ const FAQ: [string, React.ReactNode][] = [
     "How are the games chosen?",
     <p key="a">
       By money. Every game on Polymarket starting in the 24 hours after the lock is ranked by how much was bet on it in the last day. The{" "}
-      {OPENING_GAMES} most-bet games open the board, with no more than 4 from any one sport. A game also needs at least $5,000 bet that day and
-      enough buyers and sellers that the room&apos;s bet gets a fair price. Any game that reaches that minimum later in the day joins the board
-      and is tagged New, until an hour before the lock. A game never comes off the board once it&apos;s on, so your picks always stay valid. The board is sorted by betting volume and keeps updating, and you can filter it by sport.
+      {OPENING_GAMES} most-bet games open the board, with no more than 4 from any one category. A game also needs at least $5,000 bet that day
+      and enough buyers and sellers that the room&apos;s bet gets a fair price. Games that reach that minimum later in the day join too, two
+      an hour, up to {BOARD_GAMES} in all, and they&apos;re tagged New. Nothing joins in the last hour before the lock. Once a game is on, it stays on, so your picks stay valid,
+      unless Polymarket moves its kickoff to within 15 minutes of the lock: then it sits out. The board is sorted by betting volume and keeps updating, and you can filter it by sport.
     </p>,
   ],
   [

@@ -96,9 +96,9 @@ export default function BoardPage() {
   const games = useMemo(() => (round ? groupGames(round.proposals) : []), [round]);
   // Busiest games first: where the money is, the market price is sharpest and the bet fills cleanest.
   const ranked = useMemo(() => [...games].sort((a, b) => b.volume - a.volume || a.gameStart.localeCompare(b.gameStart)), [games]);
-  // Games that joined at least half an hour after the slate's first ones came in later in the day.
+  // Games that joined after the day's opening batch, which all land within minutes of the open.
   const firstAdded = useMemo(() => Math.min(...games.map((game) => new Date(game.addedAt).getTime())), [games]);
-  const isNew = (game: GameView) => new Date(game.addedAt).getTime() - firstAdded > 30 * 60_000;
+  const isNew = (game: GameView) => new Date(game.addedAt).getTime() - firstAdded > 5 * 60_000;
   const [sport, setSport] = useSportFilter();
   const sports = useMemo(() => {
     const counts = new Map<SportCategory, number>();

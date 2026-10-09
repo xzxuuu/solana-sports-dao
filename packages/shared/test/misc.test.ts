@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildMerkle, cleanNickname, hashLeaf, nicknameFor, pickScore, proRataShares, verifyMerkle } from "../src/index";
+import { buildMerkle, categorizeSport, categoryFor, cleanNickname, hashLeaf, nicknameFor, pickScore, proRataShares, verifyMerkle } from "../src/index";
 
 describe("nicknames", () => {
   it("are stable per id and look like a handle", () => {
@@ -64,5 +64,39 @@ describe("pickScore", () => {
     assert.equal(pickScore(100, 0.015, "won"), pickScore(100, 0.02, "won"));
     assert.equal(pickScore(100, 0, "won"), pickScore(100, 0.02, "won"));
     assert.ok(Number.isFinite(pickScore(100, 0, "won")));
+  });
+});
+
+describe("categorizeSport", () => {
+  it("puts each league in one of the board's categories, and anything unknown in other", () => {
+    assert.equal(categorizeSport("nfl"), "nfl");
+    assert.equal(categorizeSport("cfl"), "nfl");
+    assert.equal(categorizeSport("wnba"), "nba");
+    assert.equal(categorizeSport("bkcl"), "nba", "basketball abroad is basketball");
+    assert.equal(categorizeSport("khl"), "nhl", "hockey abroad is hockey");
+    assert.equal(categorizeSport("npb"), "mlb", "baseball abroad is baseball");
+    assert.equal(categorizeSport("epl"), "soccer");
+    assert.equal(categorizeSport("cfb"), "college");
+    assert.equal(categorizeSport("cs2"), "esports");
+    assert.equal(categorizeSport("wta"), "tennis");
+    assert.equal(categorizeSport("ufc"), "fights");
+    assert.equal(categorizeSport("ipl"), "cricket");
+    assert.equal(categorizeSport("pga"), "other", "golf isn't a head-to-head board yet");
+    assert.equal(categorizeSport("not-a-league"), "other");
+    assert.equal(categorizeSport(" NBA "), "nba", "case and spacing don't matter");
+  });
+});
+
+describe("categoryFor", () => {
+  it("categorizes a league Polymarket adds after the snapshot, from its tags", () => {
+    assert.equal(categoryFor("bkxyz", ["28"]), "nba");
+    assert.equal(categoryFor("newtour", ["864"]), "tennis");
+    assert.equal(categoryFor("newfight", ["683"]), "fights");
+    assert.equal(categoryFor("newcup", ["517", "99999"]), "cricket");
+  });
+
+  it("names the leagues whose tags don't say what they are", () => {
+    assert.equal(categoryFor("acn", ["1", "102974"]), "soccer", "Africa Cup of Nations");
+    assert.equal(categoryFor("wbc", ["1", "10063"]), "mlb", "World Baseball Classic");
   });
 });
