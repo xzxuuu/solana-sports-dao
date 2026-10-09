@@ -424,6 +424,19 @@ describe("live follow-up", { skip, concurrency: false }, () => {
     assert.equal(world.orders.length, 1, "the order that never matched is sent again");
   });
 
+  it("sits out a line whose game was inside the buffer when the picks closed, and returns its stake", async () => {
+    const { world, io } = fakeWorld();
+    live.useLiveIo(io);
+    // The picks closed now, and the game kicks off five minutes later: inside the 15-minute buffer.
+    await liveRound(17, 10n * USDC, [{ share: 1, startsIn: 5 * 60_000 }]);
+    await prisma.round.update({ where: { id: 17 }, data: { endTs: new Date(Date.now()) } });
+    world.collateral = 10n * USDC;
+    await live.liveFollowUp();
+    const bet = await prisma.bet.findFirstOrThrow({ where: { roundId: 17 } });
+    assert.equal(world.orders.length, 0, "nothing is bought");
+    assert.deepEqual([bet.status, bet.orderId, bet.payoutUsdc], ["skipped", "too_close", (10n * USDC).toString()]);
+  });
+
   it("keeps carry a funding round has claimed out of later rounds' budgets", async () => {
     const { world, io } = fakeWorld();
     live.useLiveIo(io);

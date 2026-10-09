@@ -14,7 +14,7 @@
  * per round and records its progress on `Execution.stage`.
  */
 import type { Bet, Execution, Proposal, Round } from "@prisma/client";
-import { HOLDER_SHARE_BPS, ORDER_LEAD_MINUTES, cardsDigest, fillDecision } from "@dao-bet/shared";
+import { HOLDER_SHARE_BPS, MIN_START_AFTER_LOCK_MINUTES, ORDER_LEAD_MINUTES, cardsDigest, fillDecision } from "@dao-bet/shared";
 import { prisma } from "./db";
 import { config } from "./config";
 import { exactTally } from "./cards";
@@ -342,6 +342,13 @@ async function placeOrders(execution: LiveExecution): Promise<void> {
         waiting = true;
         continue;
       }
+    }
+    // A game whose kickoff was inside the buffer when the picks closed never gets a bet. The chain's book still holds
+    // its votes (the program needs the tally to sum to the room's total), so the line sits out here instead: nothing is
+    // bought, and its stake goes back to the treasury for the next day, the same as any line that sits out.
+    if (proposal.gameStart.getTime() < round.endTs.getTime() + MIN_START_AFTER_LOCK_MINUTES * 60_000) {
+      await prisma.bet.update({ where: { id: bet.id }, data: { orderId: "too_close", status: "skipped", payoutUsdc: amount.toString() } });
+      continue;
     }
     const price = prices.get(proposal.conditionId)?.[proposal.outcomeIndex] ?? null;
     const decision = fillDecision({ now, gameStart: proposal.gameStart.getTime(), lockPrice: proposal.price, price });
