@@ -296,15 +296,16 @@ export function createApp(): Hono {
     const position = ranking.findIndex((row) => row.voter === voter);
     const proof = readProof(c);
     const mayRead = mayReadPicks(voter, proof.signedAt, proof.signature, proof.site);
+    // Without a read, today's card isn't listed at all, not even as a stub: a listing would say whether this wallet picked.
+    const openRound = mayRead ? null : await prisma.round.findFirst({ where: { status: "open" }, select: { id: true } });
     const view: MeView = {
       name: await voterName(voter),
       score: position >= 0 ? ranking[position].view.score : 0,
       rank: position >= 0 ? position + 1 : null,
-      rounds: rounds.map((round) => {
-        // Open days stay private until they lock; the score and rank above are public either way.
-        if (round.status === "open" && !mayRead) {
-          return { roundId: round.id, status: round.status, endTs: round.endTs.toISOString(), score: null, picks: null };
-        }
+      openDayHidden: openRound !== null,
+      rounds: rounds
+        .filter((round) => mayRead || round.status !== "open")
+        .map((round) => {
         const picks = votes
           .filter((vote) => vote.roundId === round.id)
           .flatMap((vote) => {

@@ -228,7 +228,13 @@ export type MeView = {
   name: string;
   score: number;
   rank: number | null;
+  /** Settled and locked days. Today's card is only listed for a wallet that signed a read. */
   rounds: MyRound[];
+  /**
+   * True when today's card exists but isn't shown to this request. It's the same for every wallet
+   * and every request that can't read, so it says nothing about whether this wallet picked.
+   */
+  openDayHidden: boolean;
 };
 
 export type StatsView = {

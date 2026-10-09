@@ -7,9 +7,13 @@ import { useCountdown } from "./Countdown";
 import { Icon } from "./Icon";
 import { TeamBadge } from "./TeamBadge";
 
-/** Your recent cards, open ones included, with each pick's game state. */
-export function MyPicks({ rounds }: { rounds: MyRound[] }) {
-  if (rounds.length === 0) {
+/**
+ * Your recent cards, with each pick's game state. Today's card is listed once
+ * you've signed a read; until then it's shown only as private, with no hint
+ * about whether you filed one.
+ */
+export function MyPicks({ rounds, openHidden = false }: { rounds: MyRound[]; openHidden?: boolean }) {
+  if (rounds.length === 0 && !openHidden) {
     return (
       <section className="panel flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
@@ -24,9 +28,24 @@ export function MyPicks({ rounds }: { rounds: MyRound[] }) {
   }
   return (
     <section className="space-y-4">
+      {openHidden ? <PrivateDay /> : null}
       {rounds.map((round) => (
         <CardRow key={round.roundId} round={round} />
       ))}
+    </section>
+  );
+}
+
+function PrivateDay() {
+  return (
+    <section className="panel flex flex-wrap items-center justify-between gap-4 p-5">
+      <div>
+        <p className="font-display text-2xl font-black uppercase leading-none">Today&apos;s card is private</p>
+        <p className="mt-1 text-sm text-mute">It shows here once the day locks. Sign with your wallet to see yours now.</p>
+      </div>
+      <Link href="/board" className="btn-volt">
+        Make picks <Icon name="arrow" className="h-4 w-4" />
+      </Link>
     </section>
   );
 }

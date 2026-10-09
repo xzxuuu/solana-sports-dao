@@ -46,7 +46,10 @@ export function TreasuryPanel({ treasury }: { treasury: TreasuryView | null }) {
 
       <Reveal className="panel mt-6 p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="font-display text-2xl font-black uppercase">Every day&apos;s bet</h3>
+          <h3 className="font-display text-2xl font-black uppercase">
+            Every day&apos;s bet
+            {(treasury?.days.length ?? 0) >= 60 ? <span className="ml-2 align-middle text-xs font-medium normal-case text-mute">last 60 days</span> : null}
+          </h3>
           <Legend />
         </div>
         <DayChart days={treasury?.days ?? []} />

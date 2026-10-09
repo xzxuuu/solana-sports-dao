@@ -120,7 +120,9 @@ export default function ResultsPage() {
 
       {points.length > 1 ? (
         <section className="panel mt-8 p-5">
-          <p className="eyebrow">Running total · staked {money(staked, { cents: false })}</p>
+          <p className="eyebrow">
+            Running total · {(rounds?.length ?? 0) >= 30 ? "last 30 days" : "all days"} · staked {money(staked, { cents: false })} all time
+          </p>
           <PnlChart points={points} />
         </section>
       ) : null}
@@ -130,7 +132,7 @@ export default function ResultsPage() {
           {me ? (
             <div className="space-y-3">
               <h2 className="font-display text-xl font-black uppercase tracking-wide text-mute">Your picks</h2>
-              <MyPicks rounds={me.rounds.slice(0, 3)} />
+              <MyPicks rounds={me.rounds.slice(0, 3)} openHidden={me.openDayHidden} />
             </div>
           ) : null}
           <h2 className="pt-2 font-display text-xl font-black uppercase tracking-wide text-mute">Every day</h2>

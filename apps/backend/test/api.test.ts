@@ -414,7 +414,9 @@ describe("api", { skip, concurrency: false }, () => {
 
     // Picks stay private while the day is open: no signature, a stranger's signature, or a stale one all see nothing.
     assert.equal((await call(`/ballot${query}`)).json.allocations, null);
-    assert.equal((await call(`/me${query}`)).json.rounds[0].picks, null);
+    // Today's card isn't listed at all without a read, and the request can't tell whether this wallet filed one.
+    const unread = (await call(`/me${query}`)).json;
+    assert.deepEqual([unread.rounds, unread.openDayHidden], [[], true]);
     const stranger = Keypair.generate();
     const forged = { signedAt, signature: Buffer.from(ed25519.sign(new TextEncoder().encode(readMessage({ voter, signedAt, site: SITE })), stranger.secretKey.slice(0, 32))).toString("base64") };
     assert.equal((await call(`/ballot${query}`, undefined, undefined, proofHeaders(forged))).json.allocations, null);
@@ -428,7 +430,9 @@ describe("api", { skip, concurrency: false }, () => {
     const elsewhere = sign(wallet, signedAt, "evil.example");
     const onOtherSite = proofHeaders({ signedAt, signature: elsewhere, site: "evil.example" });
     assert.equal((await call(`/ballot${query}`, undefined, undefined, onOtherSite)).json.allocations, null, "a proof for another site is refused");
-    assert.equal((await call(`/me${query}`, undefined, undefined, proofHeaders(mine))).json.rounds[0].picks.length, 1);
+    const read = (await call(`/me${query}`, undefined, undefined, proofHeaders(mine))).json;
+    assert.equal(read.rounds[0].picks.length, 1);
+    assert.equal(read.openDayHidden, false);
 
     // Practice browsers keep their secret id and see their own picks as before.
     assert.deepEqual((await call(`/ballot?voter=${A}`)).json.allocations, { "0": 100 });
@@ -545,6 +549,22 @@ describe("api", { skip, concurrency: false }, () => {
       assert.equal((await call("/ballot", card)).status, 401, "a card signed on another site");
       const rename = { voter: whale.publicKey.toBase58(), name: "Fox", signedAt, site: "evil.example", signature: sign(whale, nameMessage({ name: "Fox", signedAt, site: "evil.example" })) };
       assert.equal((await call("/voter/name", rename)).status, 401, "a rename signed on another site");
+    });
+
+    it("answers a request without a read the same way whether or not the wallet picked today", async () => {
+      await seedRound(1, 2);
+      const picked = Keypair.generate();
+      const idle = Keypair.generate();
+      const allocations = { "0": 100 };
+      const signedAt = new Date().toISOString();
+      const signature = sign(picked, ballotMessage({ roundId: 1, allocations, signedAt, site: SITE }));
+      assert.equal((await call("/ballot", { voter: picked.publicKey.toBase58(), allocations, signedAt, site: SITE, signature })).status, 200);
+      const ask = async (keys: Keypair) => {
+        const me = (await call(`/me?voter=${keys.publicKey.toBase58()}`)).json;
+        return { rounds: me.rounds, openDayHidden: me.openDayHidden };
+      };
+      assert.deepEqual(await ask(picked), await ask(idle));
+      assert.deepEqual(await ask(idle), { rounds: [], openDayHidden: true });
     });
 
     it("never lets a rename signed earlier replace a newer one", async () => {

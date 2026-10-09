@@ -106,7 +106,7 @@ export default function WinningsPage() {
 
           <section>
             <h2 className="mb-4 font-display text-xl font-black uppercase tracking-wide text-mute">Your cards</h2>
-            {me ? <MyPicks rounds={me.rounds} /> : <div className="panel h-40 animate-pulse" />}
+            {me ? <MyPicks rounds={me.rounds} openHidden={me.openDayHidden} /> : <div className="panel h-40 animate-pulse" />}
           </section>
         </div>
 
