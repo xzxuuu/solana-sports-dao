@@ -4,7 +4,12 @@ import type { SportCategory } from "./sports";
 export const CONVICTION_FLOOR = 15;
 /** The day's stake is split across at most this many lines. */
 export const MAX_FILLED_LINES = 3;
-/** Games on one slate. Each game has two sides, so the program holds twice this many proposals. */
+/** Games on the board when a day opens. More join during the day as they reach the betting minimum. */
+export const OPENING_GAMES = 8;
+/**
+ * The on-chain program's limit on a round's games (it holds twice this many proposals). Live rounds stay within it
+ * until the program is changed. Paper rounds have no cap.
+ */
 export const MAX_GAMES = 8;
 export const MAX_PROPOSALS = MAX_GAMES * 2;
 /** Room percentages stay hidden until this many people have picked, so one card can't be read off the room. */

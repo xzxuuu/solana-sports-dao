@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CONVICTION_FLOOR, MAX_FILLED_LINES, MAX_GAMES, MAX_PRICE_DROP, MAX_PRICE_DROP_SHARE, MAX_SLIPPAGE, ORDER_LEAD_MINUTES, RANDOM_SAMPLES } from "@dao-bet/shared";
+import { CONVICTION_FLOOR, MAX_FILLED_LINES, MAX_PRICE_DROP, MAX_PRICE_DROP_SHARE, MAX_SLIPPAGE, OPENING_GAMES, ORDER_LEAD_MINUTES, RANDOM_SAMPLES } from "@dao-bet/shared";
 import { PageHeader } from "../../components/PageHeader";
 import { RuleDemo } from "../../components/RuleDemo";
 import { BRAND } from "../../lib/brand";
@@ -45,7 +45,7 @@ export default function DocsPage() {
             <ol className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2">
               {[
                 [`Hold ${BRAND.ticker}`, "The token is your vote on what gets bet and your share of every win."],
-                ["Make your picks", `Each day you get 100 points to split across up to ${MAX_GAMES} games. Saving your picks is free.`],
+                ["Make your picks", `Each day you get 100 points to split across the day's games. Saving your picks is free.`],
                 ["Top picks get bet", `The room's top ${MAX_FILLED_LINES} teams get bet on Polymarket with that day's trading fees.`],
                 ["Collect on wins", "Wins pay out in USDC. 90% goes to every holder, pickers or not. 10% goes into the next day's bet."],
               ].map(([title, body], index) => (
@@ -215,7 +215,7 @@ const FAQ: [string, React.ReactNode][] = [
   [
     "Can I pick any game I want?",
     <p key="a">
-      Any game on the day&apos;s board. Everyone picks from the same {MAX_GAMES} games, drawn from every sport on Polymarket: NFL, NBA, MLB, NHL,
+      Any game on the day&apos;s board. Everyone picks from the same games, drawn from every sport on Polymarket: NFL, NBA, MLB, NHL,
       soccer, college, esports, and more. Put all 100 points on the one game you know best, or spread them out. Picking from the same games is
       what lets the room agree; if everyone picked different games, no team would ever reach {CONVICTION_FLOOR}%.
     </p>,
@@ -223,11 +223,10 @@ const FAQ: [string, React.ReactNode][] = [
   [
     "How are the games chosen?",
     <p key="a">
-      By money. Every game on Polymarket starting in the 24 hours after the lock is ranked by how much was bet on it in the last day, and the{" "}
-      {MAX_GAMES} most-bet games make the board, with no more than 4 from any one sport. A game also needs at least $5,000 bet that day and
-      enough buyers and sellers that the room&apos;s bet gets a fair price. Six games go up when picks open. The last two spots open 12 hours
-      before the lock for games that heat up during the day, and they&apos;re tagged New. A game never comes off the board once it&apos;s on, so
-      your picks always stay valid. The board is sorted by betting volume and keeps updating, and you can filter it by sport.
+      By money. Every game on Polymarket starting in the 24 hours after the lock is ranked by how much was bet on it in the last day. The{" "}
+      {OPENING_GAMES} most-bet games open the board, with no more than 4 from any one sport. A game also needs at least $5,000 bet that day and
+      enough buyers and sellers that the room&apos;s bet gets a fair price. Any game that reaches that minimum later in the day joins the board
+      and is tagged New, until an hour before the lock. A game never comes off the board once it&apos;s on, so your picks always stay valid. The board is sorted by betting volume and keeps updating, and you can filter it by sport.
     </p>,
   ],
   [

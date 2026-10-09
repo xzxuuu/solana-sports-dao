@@ -45,11 +45,13 @@ describe("splitStake", () => {
 describe("slateLimit", () => {
   const lock = Date.UTC(2026, 9, 8, 16);
   const HOUR = 3_600_000;
-  it("holds back the late spots until 12 hours before the lock, and adds nothing in the last hour", () => {
-    assert.equal(slateLimit(lock, lock - 20 * HOUR), 6);
-    assert.equal(slateLimit(lock, lock - 12 * HOUR), 8);
-    assert.equal(slateLimit(lock, lock - 2 * HOUR), 8);
-    assert.equal(slateLimit(lock, lock - HOUR), 0);
+  it("lets games join all day, and adds nothing in the last hour", () => {
+    assert.equal(slateLimit(lock, lock - 20 * HOUR, Infinity), Infinity);
+    assert.equal(slateLimit(lock, lock - 2 * HOUR, Infinity), Infinity);
+    assert.equal(slateLimit(lock, lock - HOUR, Infinity), 0);
+  });
+  it("stays within the on-chain cap for live rounds", () => {
+    assert.equal(slateLimit(lock, lock - 20 * HOUR, 8), 8);
   });
 });
 
@@ -85,15 +87,24 @@ describe("pickAdditions", () => {
     );
   });
 
-  it("leaves the late spots open until they're released", () => {
+  it("opens with eight games, then lets every game that qualifies later join", () => {
     const pool = Array.from({ length: 10 }, (_, index) => game(index % 2 ? "nba" : "nhl", 100_000 - index));
-    const early = pickAdditions([], pool, LOCK, 6);
-    assert.equal(early.length, 6);
-    // Later in the day a game surges past everything else; it takes one of the released spots.
+    const opening = pickAdditions([], pool, LOCK);
+    assert.equal(opening.length, 8, "a day opens with eight");
+    // The two busiest games left out of the eight qualify too, and so do a surge and two more later on.
+    const leftOut = pool.slice(8);
     const surge = game("soccer", 900_000);
-    const late = pickAdditions(existing(early), [...pool, surge], LOCK, 8);
-    assert.equal(late.length, 2);
-    assert.equal(late[0].eventSlug, surge.eventSlug);
+    const later = [game("nfl", 50_000), game("nfl", 40_000)];
+    const late = pickAdditions(existing(opening), [...pool, surge, ...later], LOCK);
+    assert.deepEqual(new Set(late.map((entry) => entry.eventSlug)), new Set([...leftOut, surge, ...later].map((entry) => entry.eventSlug)));
+  });
+
+  it("applies the sport cap only to the opening eight", () => {
+    const opening = pickAdditions([], Array.from({ length: 6 }, (_, index) => game("mlb", 100_000 - index)), LOCK);
+    assert.equal(opening.length, 4, "no more than four from one sport at the open");
+    // Later, three more mlb games qualify and all join, though four are already on the board: no sport cap once the day is open.
+    const later = pickAdditions(existing(opening), Array.from({ length: 3 }, (_, index) => game("mlb", 10_000 - index)), LOCK);
+    assert.equal(later.length, 3);
   });
 
   it("leaves out games under the volume floor", () => {
@@ -114,7 +125,8 @@ describe("pickAdditions", () => {
     const pool = [first, game("mlb", 9_000)];
     assert.deepEqual(pickAdditions(existing([first]), pool, LOCK).map((entry) => entry.eventSlug), [pool[1].eventSlug]);
     const full = Array.from({ length: 8 }, () => game("mlb", 10_000));
-    assert.deepEqual(pickAdditions(existing(full), [game("nfl", 100_000)], LOCK), []);
+    // A live round is bound by the on-chain program's eight games.
+    assert.deepEqual(pickAdditions(existing(full), [game("nfl", 100_000)], LOCK, 8), []);
   });
 
   it("never adds a game that starts at the lock or within the margin after it", () => {
