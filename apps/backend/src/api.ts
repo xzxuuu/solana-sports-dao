@@ -486,7 +486,9 @@ export function createApp(): Hono {
     }
     // A round already claimed on chain would fail if submitted again, so it isn't offered.
     if (wallet && claims.length > 0) {
-      const done = await claimedRounds(wallet, claims.map((claim) => claim.roundId)).catch(() => new Set<number>());
+      // If the chain can't say which days are already collected, offer none: a day collected twice fails the whole batch.
+      const done = await claimedRounds(wallet, claims.map((claim) => claim.roundId)).catch(() => null);
+      if (done === null) return c.json({ error: "Couldn't check which days you've already collected. Try again in a moment." }, 503);
       claims.splice(0, claims.length, ...claims.filter((claim) => !done.has(claim.roundId)));
     }
     const view: ClaimView = {
@@ -638,7 +640,8 @@ async function computeScoreboard(): Promise<Standing[]> {
         picks: entry.picks,
       },
     }))
-    .sort((a, b) => b.view.score - a.view.score || b.view.hits - a.view.hits);
+    // Equal scores and hits are ordered by wallet, so a rank can't change between reads with nothing new to score.
+    .sort((a, b) => b.view.score - a.view.score || b.view.hits - a.view.hits || (a.voter < b.voter ? -1 : a.voter > b.voter ? 1 : 0));
 }
 
 async function voterName(voter: string): Promise<string> {

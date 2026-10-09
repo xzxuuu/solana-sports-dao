@@ -373,7 +373,7 @@ function isTradable(market: GammaMarket): boolean {
   return !/spread|total|over\/under|o\/u|both teams|draw/i.test(market.question ?? "");
 }
 
-function isOpenPrice(price: number): boolean {
+export function isOpenPrice(price: number): boolean {
   return Number.isFinite(price) && price > 0.02 && price < 0.98;
 }
 

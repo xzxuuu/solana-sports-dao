@@ -301,8 +301,12 @@ export type ClaimView = {
 };
 
 /** Score of one pick, in points: what `percent` points would have returned at `price`. */
+/**
+ * The odds a pick is scored at. The slate only takes prices between 2 and 98 cents, so a
+ * stored price outside that band is clamped: a near-zero price can't make one pick worth thousands.
+ */
 export function pickScore(percent: number, price: number, result: SideResult | null): number {
-  if (result === "won") return percent * (1 / price - 1);
+  if (result === "won") return percent * (1 / Math.min(0.98, Math.max(0.02, price)) - 1);
   if (result === "lost") return -percent;
   return 0;
 }

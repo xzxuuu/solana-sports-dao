@@ -2,7 +2,7 @@ import type { Proposal, Round, Sport } from "@prisma/client";
 import { MAX_GAMES, ORDER_LEAD_MINUTES, buildBook, canBeBet, fillDecision, splitReturns } from "@dao-bet/shared";
 import { prisma } from "../db";
 import { config } from "../config";
-import { fetchCandidateGames, fetchPrices, fetchResults, sideResult, type CandidateGame } from "../polymarket/gamma";
+import { fetchCandidateGames, fetchPrices, fetchResults, isOpenPrice, sideResult, type CandidateGame } from "../polymarket/gamma";
 import { lamportsToUsdc, solUsd } from "../prices";
 import { PLACING, executeLiveBook, liveFollowUp, syncLiveRound } from "../live";
 import { invalidateScoreboard } from "../api";
@@ -135,7 +135,23 @@ async function refreshPrices(proposals: Proposal[], candidates: CandidateGame[])
   await Promise.all(
     stranded.flatMap((proposal) => {
       const price = quotes.get(proposal.conditionId)?.[proposal.outcomeIndex];
-      if (price === undefined || !Number.isFinite(price) || price === proposal.price) return [];
+      // Only a price the slate would take: a quote outside the band is never a lock price.
+      if (price === undefined || !isOpenPrice(price) || price === proposal.price) return [];
+      return [prisma.proposal.update({ where: { id: proposal.id }, data: { price } })];
+    }),
+  );
+}
+
+/** Re-read the prices of games that haven't kicked off, so the lock price is the one at the lock, not an earlier quote. */
+async function refreshLockPrices(proposals: Proposal[]): Promise<void> {
+  const ahead = proposals.filter((proposal) => proposal.gameStart.getTime() > Date.now());
+  if (ahead.length === 0) return;
+  const quotes = await fetchPrices(ahead.map((proposal) => proposal.conditionId)).catch(() => null);
+  if (!quotes) return;
+  await Promise.all(
+    ahead.flatMap((proposal) => {
+      const price = quotes.get(proposal.conditionId)?.[proposal.outcomeIndex];
+      if (price === undefined || !isOpenPrice(price) || price === proposal.price) return [];
       return [prisma.proposal.update({ where: { id: proposal.id }, data: { price } })];
     }),
   );
@@ -265,6 +281,9 @@ async function closeDueRound(): Promise<void> {
     return;
   }
 
+  // Scores are judged at the lock price, so read it at the lock. A games-still-ahead price is refreshed; one already
+  // under way keeps its pre-kickoff price.
+  await refreshLockPrices(round.proposals);
   const usd = await solUsd();
   const placed = await prisma.$transaction(async (tx) => {
     // Same lock the ballot endpoint takes, so a ballot can't land between reading the crowd and writing the book.

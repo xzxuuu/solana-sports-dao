@@ -165,8 +165,8 @@ export default function DocsPage() {
               </div>
             </div>
             <p className="mt-6">
-              The split only applies to winnings. Money that comes back without a win, from a tied game or a bet that was skipped, all goes back to
-              the treasury for the next day. A losing day pays nothing and costs holders nothing: only that day&apos;s fees were at stake.
+              The split only applies to winnings. Money that comes back without a win, from a cancelled game or a bet that was skipped, all goes back to
+              the treasury for the next day. A losing day pays nothing and costs holders nothing: only that day&apos;s fees, and any carried share, were at stake.
             </p>
             <p>
               Picking doesn&apos;t earn a separate cut. What it gets you is a say in what the room bets and a spot on the leaderboard. Winnings are paid
@@ -261,8 +261,8 @@ const FAQ: [string, React.ReactNode][] = [
       <p key="b">That&apos;s why the whole record is public: every pick, every bet, and every result is on the Results page. Judge it there.</p>
     </>,
   ],
-  ["What if a game is postponed or ends in a tie?", <p key="a">Bets follow Polymarket&apos;s result. A tie or cancelled game returns that bet&apos;s money to the treasury, and a game that hasn&apos;t resolved within a week is treated the same way.</p>],
-  ["Can a whale control the picks?", <p key="a">A big holder gets a big vote, just like they get a big share of the winnings. But one wallet can&apos;t push a team past the cutoff alone unless it holds a big slice of all tokens, and everyone else can always outvote it.</p>],
+  ["What if a game is postponed or ends in a tie?", <p key="a">Bets follow Polymarket&apos;s result. A cancelled game returns that bet&apos;s money to the treasury. A tie is a loss on both sides, the way Polymarket settles a soccer draw. In practice, a game that hasn&apos;t resolved within a week is treated as cancelled; with live money, its day waits until Polymarket resolves it.</p>],
+  ["Can a whale control the picks?", <p key="a">A big holder gets a big vote, just like they get a big share of the winnings. A team needs 15% of the points the room puts in that day to get a bet, measured against everyone who picked, not the whole token supply. Anyone else can always outvote a big holder on the same game.</p>],
   ["Which wallets work?", <p key="a">Phantom, Solflare, Backpack, and other Solana wallets. Saving your picks is free.</p>],
   ["When can I collect, and in what?", <p key="a">Once every bet from that day is settled, usually within a day of the last game. Winnings are paid in USDC on Solana, and they never expire.</p>],
 ];

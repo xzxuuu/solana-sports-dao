@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildMerkle, cleanNickname, hashLeaf, nicknameFor, proRataShares, verifyMerkle } from "../src/index";
+import { buildMerkle, cleanNickname, hashLeaf, nicknameFor, pickScore, proRataShares, verifyMerkle } from "../src/index";
 
 describe("nicknames", () => {
   it("are stable per id and look like a handle", () => {
@@ -49,5 +49,20 @@ describe("merkle", () => {
     );
     assert.deepEqual(shares.map((share) => share.share), [33n, 33n, 34n]);
     assert.deepEqual(proRataShares([], 100n), []);
+  });
+});
+
+describe("pickScore", () => {
+  it("scores a win at the odds, and a loss as the points lost", () => {
+    assert.equal(pickScore(100, 0.5, "won"), 100);
+    assert.equal(pickScore(40, 0.5, "lost"), -40);
+    assert.equal(pickScore(40, 0.5, "void"), 0);
+  });
+
+  it("never scores a pick above the band the slate takes, however small the stored price", () => {
+    // A near-zero stored price can't make a pick worth thousands: it's scored at the 2-cent floor (49x).
+    assert.equal(pickScore(100, 0.015, "won"), pickScore(100, 0.02, "won"));
+    assert.equal(pickScore(100, 0, "won"), pickScore(100, 0.02, "won"));
+    assert.ok(Number.isFinite(pickScore(100, 0, "won")));
   });
 });

@@ -35,7 +35,7 @@ const MOVES = [
   },
   {
     title: "Top picks get bet",
-    body: `When picks lock, the room's top ${MAX_FILLED_LINES} teams get bet on Polymarket, as long as each has at least ${CONVICTION_FLOOR}% of the points. Everything else sits out.`,
+    body: `When picks lock, the room's top ${MAX_FILLED_LINES} teams get bet on Polymarket just before each game starts, as long as each has at least ${CONVICTION_FLOOR}% of the points. Everything else sits out.`,
     Visual: LockVisual,
   },
   {
