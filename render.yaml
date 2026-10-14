@@ -1,0 +1,39 @@
+# Render Blueprint: the Lockroom backend (API and keeper) and its Postgres.
+# The web app runs on Netlify and reaches this backend through its /backend proxy.
+databases:
+  - name: lockroom-db
+    plan: basic-256mb
+    databaseName: dao_bet
+    user: dao
+    region: oregon
+
+services:
+  - type: web
+    name: lockroom-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile.backend
+    dockerContext: .
+    plan: starter
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: lockroom-db
+          property: connectionString
+      # Shared with the Netlify site as its PROXY_SECRET. Copy it from this service's environment tab.
+      - key: PROXY_SECRET
+        generateValue: true
+      # Only the Netlify site can sign picks and reads; localhost is for local development.
+      - key: SITE_HOSTS
+        value: stellular-pixie-bbc2f0.netlify.app,localhost:3000,127.0.0.1:3000
+      - key: EXECUTION_MODE
+        value: paper
+      - key: ROUND_CLOSE_HOUR_UTC
+        value: "16"
+      - key: PAPER_TREASURY_SOL
+        value: "18.4"
+      - key: PAPER_DAILY_FEE_SOL
+        value: "1.82"
+      - key: FALLBACK_SOL_USD
+        value: "150"
